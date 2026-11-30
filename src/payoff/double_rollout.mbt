@@ -37,8 +37,13 @@
 /// このゆびとまれ・いかりのこなといかくは `double_entry.mbt`。補充と自発交代の
 /// あと、技の前に一度だけ登場いかくを掛ける。途中で入れ替わった 1 体は撃たない。
 ///
-/// 入れないもの: 状態異常、メガシンカ、ひらいしんの引きつけ、
-/// こうげき以外の能力ランク変化技、設置、反動、回復、追加効果。
+/// 状態異常は `double_status.mbt`。先発ターンの期待値は `eval_turn`、
+/// 続きのターンは行動不能と追加効果をその場で引く。ターン終了ダメージは
+/// 4 体の先発だけ。
+///
+/// 入れないもの: こんらん、メロメロ、メガシンカ、ひらいしんの引きつけ、
+/// こうげき以外の能力ランク変化技、設置、反動、回復、ひるみ・能力変化の追加効果、
+/// 接触特性、天候、フィールド。
 
 ///|
 /// シングル `team_monte_carlo.mbt` の `SWITCH_HYSTERESIS` と同じ幅。
@@ -543,7 +548,7 @@ fn push_policy_actor(
     target_code: code_at(targets_of(all_targets, squad), move_idx),
     chosen,
     priority: double_actor_priority(mon, mv),
-    speed: double_actor_speed_at(mon, spe_rank_at(state, slot)),
+    speed: double_speed_now(state, slot, mon),
   })
 }
 
@@ -576,6 +581,77 @@ fn sample_action_order(
 }
 
 ///|
+fn rollout_land(
+  cache : DoubleEvalCache,
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  target : @doubles.DoubleSlot,
+  rng : @random.Rand,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Unit {
+  if hp_at(state, target) <= 0 {
+    return
+  }
+  let atk = squad_mon(actor.is_me, actor.squad, my, opp)
+  if actor.move_idx < 0 || actor.move_idx >= atk.moves.length() {
+    return
+  }
+  let mv = atk.moves[actor.move_idx]
+  let before = hp_at(state, target)
+  apply_hit(cache, state, actor, target, my, opp)
+  match double_guard_hit(state, actor, target, mv, atk.ability) {
+    GuardBlock(_) => return
+    _ => ()
+  }
+  let after = hp_at(state, target)
+  if after > 0 {
+    thaw_hit_target(state, target, mv)
+  }
+  if after <= 0 {
+    return
+  }
+  let lost = if before > after { before - after } else { 0 }
+  let origin = live_slot(state, actor)
+  let boosted = if hand_boosted(state, origin) {
+    helping_hand_move(mv)
+  } else {
+    mv
+  }
+  let def = defender_of(state, target, my, opp)
+  let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
+  let burned = is_burned(status_at(state, origin))
+  let secondary_p = if mv.power > 0 {
+    cached_secondary_p(
+      cache, atk, def, boosted, stage=stage, atk_burn=burned,
+    )
+  } else {
+    1.0
+  }
+  let self_hit = slot_index(origin) == slot_index(target)
+  let p = double_status_probability(
+    atk,
+    mv,
+    def,
+    ally_mon(state, target, my, opp),
+    self_hit,
+    status_at(state, target),
+    lost,
+    secondary_p,
+  )
+  if p <= 0.0 {
+    return
+  }
+  if p < 1.0 && !sample_hit(rng, p) {
+    return
+  }
+  match mv.status_effect {
+    Some((k, _)) => set_status(state, target, @model.inflict_status(k))
+    None => ()
+  }
+}
+
+///|
 fn resolve_actor_sampled(
   cache : DoubleEvalCache,
   state : DoubleFieldHp,
@@ -584,6 +660,17 @@ fn resolve_actor_sampled(
   my : Array[Combatant],
   opp : Array[Combatant],
 ) -> Unit {
+  let origin = live_slot(state, actor)
+  let mon = squad_mon(actor.is_me, actor.squad, my, opp)
+  let thaws = match move_of_actor(actor, my, opp) {
+    Some(mv) => mc_move_thaws_user(mon, mv)
+    None => false
+  }
+  let attempt = sample_status_attempt(rng, status_at(state, origin), thaws)
+  set_status(state, origin, attempt.post_status)
+  if !attempt.acts {
+    return
+  }
   match move_of_actor(actor, my, opp) {
     Some(mv) =>
       if is_helping_hand(mv.name) {
@@ -645,7 +732,7 @@ fn resolve_actor_sampled(
     All(slots) =>
       for slot in slots {
         if sample_hit(rng, p) {
-          apply_hit(cache, state, actor, slot, my, opp)
+          rollout_land(cache, state, actor, slot, rng, my, opp)
         }
       }
     OneOf(cands) => {
@@ -653,7 +740,7 @@ fn resolve_actor_sampled(
       if n > 0 {
         let slot = cands[rng.int(limit=n)]
         if sample_hit(rng, p) {
-          apply_hit(cache, state, actor, slot, my, opp)
+          rollout_land(cache, state, actor, slot, rng, my, opp)
         }
       }
     }
@@ -755,6 +842,7 @@ fn play_policy_turn(
     }
   }
   settle_double_guard(state)
+  apply_double_eot(state, my, opp)
 }
 
 ///|
@@ -831,6 +919,7 @@ fn expected_scripted_turn(
   let orders = action_orders(actors)
   if orders.length() == 0 {
     settle_double_guard(state)
+    apply_double_eot(state, my, opp)
     return finish(state)
   }
   let mut sum = 0.0

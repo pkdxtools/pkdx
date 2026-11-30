@@ -4,9 +4,10 @@
 ///
 /// 解決順: 交代を先に行い、その後に技を優先度の高い順、同優先度は素早さの速い順。
 /// 優先度はターン開始時の `effective_priority`（いたずらごころ / はやてのつばさ）。
-/// 素早さはランク 0 の `effective_speed` に、未消費のこだわりスカーフを掛けた値。
-/// まひ・ランク・メガは入れない。同優先度かつ同素早さは、シングルが 2 者の両順序を
-/// 0.5 ずつ平均するのと同じく、その同速グループの全順列を等確率で平均する。
+/// 素早さは `effective_speed` に未消費のこだわりスカーフを掛け、まひならさらに
+/// 1/2 する。行動順はこの値をターン開始時に固定する。メガは入れない。
+/// 同優先度かつ同素早さは、シングルが 2 者の両順序を 0.5 ずつ平均するのと同じく、
+/// その同速グループの全順列を等確率で平均する。
 /// 値は状態ではなく終端値の平均。
 ///
 /// ダメージは `build_input_with_ranks` の結果に `is_double: true` だけを足して
@@ -39,8 +40,15 @@
 /// ダメージの攻撃側段階は、その技が参照する能力だけを渡す。
 /// サイドチェンジのあと、このゆびとまれの引きつけ先は使った体を追う。
 ///
-/// 入れないもの: 状態異常、設置、メガ、ばけのかわ、反動、自滅、回復、追加効果、
-/// ひらいしんの引きつけ、こうげき以外の能力ランク変化技。
+/// 状態異常（やけど・どく・もうどく・まひ・ねむり・こおり）は `double_status.mbt`。
+/// 付与・無効・行動不能・ターン終了ダメージはシングルの関数を使う。
+/// ダメージ技の追加効果で入る状態異常は、確率 1 と変化技は常に枝を分ける。
+/// 確率が 1 未満の追加効果は、呼び出し側が `branch_secondary` を渡したときだけ
+/// 枝を分ける。範囲の対象ごとに独立。
+///
+/// 入れないもの: こんらん、メロメロ、設置、メガ、ばけのかわ、反動、自滅、回復、
+/// ひるみ・能力ランクの追加効果、接触特性、ひらいしんの引きつけ、
+/// こうげき以外の能力ランク変化技、天候、フィールド。
 /// キングシールドの攻撃低下、トーチカのどく、ゴーストダイブの溜めは入れない。
 /// L2 ディスクには書かない。
 
@@ -61,6 +69,8 @@ priv struct DoubleFieldHp {
   pos : Array[Int]
   my_hp : Array[Int]
   opp_hp : Array[Int]
+  my_status : Array[Int]
+  opp_status : Array[Int]
   stall : Array[Int]
   shield : Array[Int]
   wide : Array[Int]
@@ -133,11 +143,18 @@ priv struct DoubleMeanKey {
   mv_acc : Int
   mv_pri : Int
   atk_stage : Int
+  atk_burn : Int
 } derive(Eq, Hash)
 
 ///|
+priv struct DoubleCachedHit {
+  dmg : Int
+  status_p : Double
+}
+
+///|
 priv struct DoubleEvalCache {
-  dmg : @hashmap.HashMap[DoubleMeanKey, Int]
+  dmg : @hashmap.HashMap[DoubleMeanKey, DoubleCachedHit]
   cell : @hashmap.HashMap[String, Double]
 }
 
@@ -168,6 +185,8 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     pos: copy_hp_row(s.pos),
     my_hp: copy_hp_row(s.my_hp),
     opp_hp: copy_hp_row(s.opp_hp),
+    my_status: copy_hp_row(s.my_status),
+    opp_status: copy_hp_row(s.opp_status),
     stall: copy_hp_row(s.stall),
     shield: copy_hp_row(s.shield),
     wide: copy_hp_row(s.wide),
@@ -448,6 +467,7 @@ fn mean_cache_key(
   def : Combatant,
   mv : @model.Move,
   stage : Int,
+  atk_burn : Int,
 ) -> DoubleMeanKey {
   let ap = atk.pokemon
   let dp = def.pokemon
@@ -501,28 +521,75 @@ fn mean_cache_key(
     mv_acc: mv.accuracy,
     mv_pri: mv.priority,
     atk_stage: stage,
+    atk_burn,
   }
 }
 
 ///|
-/// ダブルの整数期待ダメージ。`is_double: true` 以外はシングルの
-/// `build_input_with_ranks` と同じ入力。`stage` はその技が参照する攻撃側段階。
-/// 変化技は 0。
+/// ダブルの整数期待ダメージと、追加効果の状態異常が入る確率。
+/// `is_double: true` 以外はシングルの `build_input_with_ranks` と同じ入力。
+/// やけどは平均のあと `apply_burn_to_mean` で物理だけ半分にする。
+/// 変化技のダメージは 0。追加効果の確率はヒット数 variant を 1 つに潰す。
+fn double_hit_parts(
+  atk : Combatant,
+  def : Combatant,
+  mv : @model.Move,
+  stage : Int,
+  atk_burn : Bool,
+) -> DoubleCachedHit {
+  if mv.category == @model.Status || mv.power <= 0 {
+    return { dmg: 0, status_p: 0.0 }
+  }
+  let input = { ..build_input_with_ranks(atk, def, mv, stage, 0), is_double: true }
+  let r = @damage.calc_damage(input)
+  if r.is_immune {
+    return { dmg: 0, status_p: 0.0 }
+  }
+  let mean = weighted_mean_floor(outcomes_from_calc_result(r, mv.category, false))
+  let chance = match mv.status_effect {
+    Some((_, c)) => c
+    None => 0
+  }
+  {
+    dmg: apply_burn_to_mean(mean, mv.category, atk_burn),
+    status_p: marginal_status_p(r, chance),
+  }
+}
+
+///|
 fn double_move_mean(
   atk : Combatant,
   def : Combatant,
   mv : @model.Move,
   stage? : Int = 0,
+  atk_burn? : Bool = false,
 ) -> Int {
-  if mv.category == @model.Status {
-    return 0
+  double_hit_parts(atk, def, mv, stage, atk_burn).dmg
+}
+
+///|
+fn burn_bit(atk_burn : Bool) -> Int {
+  if atk_burn { 1 } else { 0 }
+}
+
+///|
+fn cached_hit(
+  cache : DoubleEvalCache,
+  atk : Combatant,
+  def : Combatant,
+  mv : @model.Move,
+  stage : Int,
+  atk_burn : Bool,
+) -> DoubleCachedHit {
+  let key = mean_cache_key(atk, def, mv, stage, burn_bit(atk_burn))
+  match cache.dmg.get(key) {
+    Some(v) => v
+    None => {
+      let v = double_hit_parts(atk, def, mv, stage, atk_burn)
+      cache.dmg[key] = v
+      v
+    }
   }
-  let input = { ..build_input_with_ranks(atk, def, mv, stage, 0), is_double: true }
-  let r = @damage.calc_damage(input)
-  if r.is_immune {
-    return 0
-  }
-  weighted_mean_floor(outcomes_from_calc_result(r, mv.category, false))
 }
 
 ///|
@@ -532,16 +599,21 @@ fn cached_move_mean(
   def : Combatant,
   mv : @model.Move,
   stage? : Int = 0,
+  atk_burn? : Bool = false,
 ) -> Int {
-  let key = mean_cache_key(atk, def, mv, stage)
-  match cache.dmg.get(key) {
-    Some(v) => v
-    None => {
-      let v = double_move_mean(atk, def, mv, stage=stage)
-      cache.dmg[key] = v
-      v
-    }
-  }
+  cached_hit(cache, atk, def, mv, stage, atk_burn).dmg
+}
+
+///|
+fn cached_secondary_p(
+  cache : DoubleEvalCache,
+  atk : Combatant,
+  def : Combatant,
+  mv : @model.Move,
+  stage? : Int = 0,
+  atk_burn? : Bool = false,
+) -> Double {
+  cached_hit(cache, atk, def, mv, stage, atk_burn).status_p
 }
 
 ///|
@@ -685,14 +757,19 @@ fn apply_hit(
   }
   let def = defender_of(s, target, my, opp)
   let stage = stage_for_move(boosted, read_ranks(s, slot_index(origin)))
+  let burned = is_burned(status_at(s, origin))
   match double_guard_hit(s, actor, target, mv, atk.ability) {
     GuardThrough => {
-      let dmg = cached_move_mean(cache, atk, def, boosted, stage=stage)
+      let dmg = cached_move_mean(
+        cache, atk, def, boosted, stage=stage, atk_burn=burned,
+      )
       inflict(s, target, dmg)
     }
     GuardQuarter => {
       let dmg = @damage.round5(
-        cached_move_mean(cache, atk, def, boosted, stage=stage),
+        cached_move_mean(
+          cache, atk, def, boosted, stage=stage, atk_burn=burned,
+        ),
         1024,
       )
       inflict(s, target, dmg)
@@ -727,123 +804,236 @@ fn hit_probability(accuracy : Int) -> Double {
 }
 
 ///|
-/// 1 ターンの技を優先度と素早さの順に解決し、動き終わった状態を `finish` に渡す。
-/// 命中と対象ランダムと同速は、状態ではなく `finish` の値を確率で平均する。
-fn eval_turn(
+fn turn_after(
+  cache : DoubleEvalCache,
+  state : DoubleFieldHp,
+  actors : Array[DoubleActor],
+  actor_idx : Int,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+  finish : (DoubleFieldHp) -> Double,
+  branch_secondary : Bool,
+) -> Double {
+  eval_turn(
+    cache, state, actors, actor_idx, [], 0, false, my, opp, finish,
+    branch_secondary=branch_secondary,
+  )
+}
+
+///|
+/// 命中した 1 対象。ダメージのあと、解凍してから状態異常を付ける。
+/// 確率 1 は元の状態を書き換える。1 未満は成功側だけコピーする。
+fn land_and_continue(
   cache : DoubleEvalCache,
   state : DoubleFieldHp,
   actors : Array[DoubleActor],
   actor_idx : Int,
   pending : Array[@doubles.DoubleSlot],
   hit_idx : Int,
-  in_hits : Bool,
   my : Array[Combatant],
   opp : Array[Combatant],
   finish : (DoubleFieldHp) -> Double,
+  branch_secondary : Bool,
 ) -> Double {
-  if in_hits {
-    if hit_idx >= pending.length() {
-      return eval_turn(
-        cache, state, actors, actor_idx + 1, [], 0, false, my, opp, finish,
-      )
-    }
-    let actor = actors[actor_idx]
-    let mon = squad_mon(actor.is_me, actor.squad, my, opp)
-    let acc = if actor.move_idx >= 0 && actor.move_idx < mon.moves.length() {
-      mon.moves[actor.move_idx].accuracy
-    } else {
-      100
-    }
-    let p = hit_probability(acc)
-    let target = pending[hit_idx]
-    if p >= 1.0 {
-      apply_hit(cache, state, actor, target, my, opp)
-      return eval_turn(
-        cache, state, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
-      )
-    }
-    if p <= 0.0 {
-      return eval_turn(
-        cache, state, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
-      )
-    }
-    let hit_state = copy_field(state)
-    apply_hit(cache, hit_state, actor, target, my, opp)
-    let v_hit = eval_turn(
-      cache, hit_state, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
+  let actor = actors[actor_idx]
+  let target = pending[hit_idx]
+  let next = fn(s : DoubleFieldHp) -> Double {
+    eval_turn(
+      cache, s, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
+      branch_secondary=branch_secondary,
     )
-    let v_miss = eval_turn(
-      cache, state, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
-    )
-    return p * v_hit + (1.0 - p) * v_miss
   }
-  if actor_idx >= actors.length() {
-    settle_double_guard(state)
-    return finish(state)
+  if hp_at(state, target) <= 0 {
+    return next(state)
+  }
+  let atk = squad_mon(actor.is_me, actor.squad, my, opp)
+  if actor.move_idx < 0 || actor.move_idx >= atk.moves.length() {
+    return next(state)
+  }
+  let mv = atk.moves[actor.move_idx]
+  let before = hp_at(state, target)
+  apply_hit(cache, state, actor, target, my, opp)
+  match double_guard_hit(state, actor, target, mv, atk.ability) {
+    GuardBlock(_) => return next(state)
+    _ => ()
+  }
+  let after = hp_at(state, target)
+  if after > 0 {
+    thaw_hit_target(state, target, mv)
+  }
+  if after <= 0 {
+    return next(state)
+  }
+  let lost = if before > after { before - after } else { 0 }
+  let origin = live_slot(state, actor)
+  let boosted = if hand_boosted(state, origin) {
+    helping_hand_move(mv)
+  } else {
+    mv
+  }
+  let def = defender_of(state, target, my, opp)
+  let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
+  let burned = is_burned(status_at(state, origin))
+  let secondary_p = if mv.power > 0 {
+    cached_secondary_p(
+      cache, atk, def, boosted, stage=stage, atk_burn=burned,
+    )
+  } else {
+    1.0
+  }
+  let self_hit = slot_index(origin) == slot_index(target)
+  let p = double_status_probability(
+    atk,
+    mv,
+    def,
+    ally_mon(state, target, my, opp),
+    self_hit,
+    status_at(state, target),
+    lost,
+    secondary_p,
+  )
+  if p <= 0.0 {
+    return next(state)
+  }
+  let kind = match mv.status_effect {
+    None => return next(state)
+    Some((k, _)) => k
+  }
+  if p >= 1.0 {
+    set_status(state, target, @model.inflict_status(kind))
+    return next(state)
+  }
+  if mv.power > 0 && !branch_secondary {
+    return next(state)
+  }
+  let yes = copy_field(state)
+  set_status(yes, target, @model.inflict_status(kind))
+  p * next(yes) + (1.0 - p) * next(state)
+}
+
+///|
+fn resolve_one_hit(
+  cache : DoubleEvalCache,
+  state : DoubleFieldHp,
+  actors : Array[DoubleActor],
+  actor_idx : Int,
+  pending : Array[@doubles.DoubleSlot],
+  hit_idx : Int,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+  finish : (DoubleFieldHp) -> Double,
+  branch_secondary : Bool,
+) -> Double {
+  if hit_idx >= pending.length() {
+    return turn_after(
+      cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+    )
   }
   let actor = actors[actor_idx]
-  let origin = live_slot(state, actor)
-  if hp_at(state, origin) <= 0 {
+  let mon = squad_mon(actor.is_me, actor.squad, my, opp)
+  let acc = if actor.move_idx >= 0 && actor.move_idx < mon.moves.length() {
+    mon.moves[actor.move_idx].accuracy
+  } else {
+    100
+  }
+  let p = hit_probability(acc)
+  if p <= 0.0 {
     return eval_turn(
-      cache, state, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+      cache, state, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
+      branch_secondary=branch_secondary,
     )
   }
+  if p >= 1.0 {
+    return land_and_continue(
+      cache, state, actors, actor_idx, pending, hit_idx, my, opp, finish,
+      branch_secondary,
+    )
+  }
+  let hit_state = copy_field(state)
+  let v_hit = land_and_continue(
+    cache, hit_state, actors, actor_idx, pending, hit_idx, my, opp, finish,
+    branch_secondary,
+  )
+  let v_miss = eval_turn(
+    cache, state, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
+    branch_secondary=branch_secondary,
+  )
+  p * v_hit + (1.0 - p) * v_miss
+}
+
+///|
+fn eval_actor_move(
+  cache : DoubleEvalCache,
+  state : DoubleFieldHp,
+  actors : Array[DoubleActor],
+  actor_idx : Int,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+  finish : (DoubleFieldHp) -> Double,
+  branch_secondary : Bool,
+) -> Double {
+  let actor = actors[actor_idx]
+  let origin = live_slot(state, actor)
   match move_of_actor(actor, my, opp) {
     Some(mv) =>
       if is_helping_hand(mv.name) {
         mark_helping_hand(state, actor)
-        return eval_turn(
-          cache, state, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
       } else if is_wide_guard(mv.name) {
         mark_wide_guard(state, origin)
-        return eval_turn(
-          cache, state, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
       } else if is_fast_guard(mv.name) {
         mark_fast_guard(state, origin)
-        return eval_turn(
-          cache, state, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
       } else if is_protect_move(mv.name) {
         return eval_protect_turn(
           cache, state, actors, actor_idx, my, opp, finish, mv,
+          branch_secondary=branch_secondary,
         )
       } else if is_endure(mv.name) {
         return eval_endure_turn(
           cache, state, actors, actor_idx, my, opp, finish,
+          branch_secondary=branch_secondary,
         )
       } else if is_ally_switch(mv.name) {
         return eval_ally_switch_turn(
           cache, state, actors, actor_idx, my, opp, finish,
+          branch_secondary=branch_secondary,
         )
       } else if is_follow_me(mv.name) {
         mark_follow(state, origin)
-        return eval_turn(
-          cache, state, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
       } else if is_rage_powder(mv.name) {
         mark_rage(state, origin)
-        return eval_turn(
-          cache, state, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
       }
     None => ()
   }
   match strike_with_draw(state, actor, my, opp) {
     Miss =>
-      eval_turn(
-        cache, state, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+      turn_after(
+        cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
       )
     All(slots) =>
       eval_turn(
         cache, state, actors, actor_idx, slots, 0, true, my, opp, finish,
+        branch_secondary=branch_secondary,
       )
     OneOf(cands) => {
       let n = cands.length()
       if n == 0 {
-        eval_turn(
-          cache, state, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+        turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
       } else {
         let p = 1.0 / n.to_double()
@@ -855,12 +1045,99 @@ fn eval_turn(
             p *
             eval_turn(
               cache, branch, actors, actor_idx, one, 0, true, my, opp, finish,
+              branch_secondary=branch_secondary,
             )
         }
         acc
       }
     }
   }
+}
+
+///|
+/// 1 ターンの技を優先度と素早さの順に解決し、動き終わった状態を `finish` に渡す。
+/// 命中と対象ランダムと同速と、まひ・ねむり・こおりの行動判定は、状態ではなく
+/// `finish` の値を確率で平均する。行動不能の判定は命中より前で、命中率は
+/// 100 を渡す（範囲技の命中は対象ごとに別）。
+/// `branch_secondary` が偽のとき、確率 1 未満のダメージ追加効果は付けない。
+fn eval_turn(
+  cache : DoubleEvalCache,
+  state : DoubleFieldHp,
+  actors : Array[DoubleActor],
+  actor_idx : Int,
+  pending : Array[@doubles.DoubleSlot],
+  hit_idx : Int,
+  in_hits : Bool,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+  finish : (DoubleFieldHp) -> Double,
+  branch_secondary? : Bool = true,
+) -> Double {
+  if in_hits {
+    return resolve_one_hit(
+      cache, state, actors, actor_idx, pending, hit_idx, my, opp, finish,
+      branch_secondary,
+    )
+  }
+  if actor_idx >= actors.length() {
+    settle_double_guard(state)
+    apply_double_eot(state, my, opp)
+    return finish(state)
+  }
+  let actor = actors[actor_idx]
+  let origin = live_slot(state, actor)
+  if hp_at(state, origin) <= 0 {
+    return turn_after(
+      cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+    )
+  }
+  let mon = squad_mon(actor.is_me, actor.squad, my, opp)
+  let thaws = match move_of_actor(actor, my, opp) {
+    Some(mv) => mc_move_thaws_user(mon, mv)
+    None => false
+  }
+  let outs = per_side_attempt(
+    status_at(state, origin),
+    false,
+    UseMove(0),
+    100,
+    thaws_user=thaws,
+  )
+  if outs.length() <= 1 {
+    let acts = if outs.length() == 0 {
+      true
+    } else {
+      set_status(state, origin, outs[0].post_status)
+      outs[0].acts
+    }
+    if !acts {
+      return turn_after(
+        cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+      )
+    }
+    return eval_actor_move(
+      cache, state, actors, actor_idx, my, opp, finish, branch_secondary,
+    )
+  }
+  let mut acc = 0.0
+  for o in outs {
+    let branch = copy_field(state)
+    set_status(branch, origin, o.post_status)
+    if o.acts {
+      acc = acc +
+        o.prob *
+        eval_actor_move(
+          cache, branch, actors, actor_idx, my, opp, finish, branch_secondary,
+        )
+    } else {
+      acc = acc +
+        o.prob *
+        turn_after(
+          cache, branch, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+        )
+    }
+  }
+  acc
 }
 
 ///|
@@ -1018,7 +1295,7 @@ fn push_mover(
     target_code: code,
     chosen,
     priority: double_actor_priority(mon, mv),
-    speed: double_actor_speed_at(mon, spe_rank_at(state, slot)),
+    speed: double_speed_now(state, slot, mon),
   })
 }
 
@@ -1059,6 +1336,8 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     pos: [0, 1, 0, 1],
     my_hp,
     opp_hp,
+    my_status: guard_zeros(my.length()),
+    opp_status: guard_zeros(opp.length()),
     stall: guard_zeros(4),
     shield: guard_zeros(4),
     wide: guard_zeros(2),
@@ -1154,6 +1433,7 @@ fn scripted_turn_field(
   let orders = action_orders(actors)
   if orders.length() == 0 {
     settle_double_guard(state)
+    apply_double_eot(state, my, opp)
     let v = double_terminal(state, my, opp)
     return (v, state)
   }

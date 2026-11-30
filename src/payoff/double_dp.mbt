@@ -17,22 +17,27 @@
 /// 深さの終端は HP 比（`double_terminal`）。ロールアウトは終端に使わない。
 /// `turn_limit <= 1` は段階 1 の `joint_matrix_value` と同じ経路。
 ///
-/// メモはシングルの `value` と同じく、状態（位置・HP・まもるの stall・
+/// メモはシングルの `value` と同じく、状態（位置・HP・状態異常・まもるの stall・
 /// サイドチェンジの stall・5 段階のパック・未処理の登場フラグ・残りターン）
 /// から値への写像。ターン内の盾・ワイドガード・ファストガード・てだすけ・
 /// こらえるの旗・引きつけはキーに入れない。
 /// ダメージ平均は段階 1 の `DoubleEvalCache`。選出行列では
 /// `V(A,B) = -V(B,A)` を使い、同じ 4 対 4 を二度解かない。
 /// 葉（残り 1 ターン）では、同じ優先度・命中・範囲で、どの生存相手にも
-/// ダメージが劣る技を落とす。まもる・てだすけ・ワイドガード・ファストガード・
-/// こらえる・サイドチェンジと、このゆびとまれ・いかりのこなはダメージ 0 でも
-/// 残す。零和の値は変わらない。それより前のターンでは同じ効果の重複だけを
-/// 落とす。KO すると次に強い控えが出るため、弱い技を値の前に捨てると厳密で
+/// ダメージが劣る技を落とす。追加効果の状態異常が残す技で覆えないときは残す。
+/// まもる・てだすけ・ワイドガード・ファストガード・こらえる・サイドチェンジと、
+/// このゆびとまれ・いかりのこな、変化技の状態異常はダメージ 0 でも残す。
+/// 零和の値は変わらない。それより前のターンでは同じ効果の重複だけを落とす。KO すると次に強い控えが出るため、弱い技を値の前に捨てると厳密で
 /// なくなる。行列を埋めたあと、厳密に支配される純戦略と純鞍点はシングル DP
 /// と同じく LP の前に処理する。
 ///
-/// 入れないもの: 状態異常、メガシンカ、ひらいしんの引きつけ、
-/// こうげき以外の能力ランク変化技、設置、反動、回復、追加効果。
+/// 状態異常は盤面の squad ごとに持ち、メモキーに入れる。確率 1 未満の
+/// ダメージ追加効果は残り 1 ターンのときだけ枝を分ける。それより深いターンは
+/// 付けない。変化技と確率 1 の追加効果はどの深さでも付ける。
+///
+/// 入れないもの: こんらん、メロメロ、メガシンカ、ひらいしんの引きつけ、
+/// こうげき以外の能力ランク変化技、設置、反動、回復、ひるみ・能力変化の追加効果、
+/// 接触特性、天候、フィールド。
 
 ///|
 const DOUBLE_DP_SADDLE_TOL : Double = 1.0e-10
@@ -67,6 +72,14 @@ priv struct DoubleDpKey {
   e1 : Int
   e2 : Int
   e3 : Int
+  a0 : Int
+  a1 : Int
+  a2 : Int
+  a3 : Int
+  b0 : Int
+  b1 : Int
+  b2 : Int
+  b3 : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -128,6 +141,14 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     e1: at_or0(s.entered, 1),
     e2: at_or0(s.entered, 2),
     e3: at_or0(s.entered, 3),
+    a0: status_code_at(s, true, 0),
+    a1: status_code_at(s, true, 1),
+    a2: status_code_at(s, true, 2),
+    a3: status_code_at(s, true, 3),
+    b0: status_code_at(s, false, 0),
+    b1: status_code_at(s, false, 1),
+    b2: status_code_at(s, false, 2),
+    b3: status_code_at(s, false, 3),
     turns,
   }
 }
@@ -138,6 +159,8 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     pos: copy_hp_row(pos),
     my_hp: copy_hp_row(s.my_hp),
     opp_hp: copy_hp_row(s.opp_hp),
+    my_status: copy_hp_row(s.my_status),
+    opp_status: copy_hp_row(s.opp_status),
     stall: copy_hp_row(s.stall),
     shield: copy_hp_row(s.shield),
     wide: copy_hp_row(s.wide),
@@ -158,6 +181,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
   let n = if pos.length() < 4 { pos.length() } else { 4 }
   for i in 0..<n {
     if at_or0(s.pos, i) != at_or0(pos, i) {
+      reset_status_on_switch_out(next, i, at_or0(s.pos, i))
       zero_slot_ranks(next, i)
       if i < next.entered.length() {
         next.entered[i] = 1
@@ -401,7 +425,10 @@ fn damages_cover(
 ///|
 /// 葉では劣る技と、攻撃があるときの「何もしない」を落とす。
 /// まもる・てだすけ・ワイドガード・ファストガード・こらえる・サイドチェンジと、
-/// このゆびとまれ・いかりのこなは葉でも残す。ダメージ比較は今の攻撃側段階で行う。
+/// このゆびとまれ・いかりのこな、変化技の状態異常は葉でも残す。
+/// ダメージが同じなら、追加効果の状態異常が同じときだけ重複として落とす。
+/// 葉でダメージが厳密に勝る技は、落とす技の追加効果を同じ種類以上の確率で
+/// 持っているときだけ残す側にする。ダメージ比較は今の攻撃側段階で行う。
 /// それ以外のターンは同じ効果の重複だけを落とす。
 fn prune_slot_actions(
   cache : DoubleEvalCache,
@@ -438,7 +465,8 @@ fn prune_slot_actions(
           None => drop[i] = true
           Some(mv) => {
             let code = action_code_of(targets, actions[i])
-            let is_keep = keeps_zero_damage_move(mv.name)
+            let is_keep = keeps_zero_damage_move(mv.name) ||
+              is_pure_status_infliction(mv)
             let blank = !is_keep &&
               (mv.category == @model.Status ||
                 (foe_only_code(code) && max_vs(cache, mon, mv, foes, ranks) == 0))
@@ -510,7 +538,10 @@ fn prune_slot_actions(
                   let rel = damages_cover(
                     cache, mon, mk, mi, foes, allies, true, ranks,
                   )
-                  if (rel == 0 && k < i) || (leaf && rel == 1) {
+                  let same = same_status_effect(mk, mi)
+                  let covered = secondary_covered_by(mk, mi)
+                  if (rel == 0 && k < i && same) ||
+                    (leaf && rel == 1 && covered) {
                     drop[i] = true
                   }
                 }
@@ -716,6 +747,7 @@ fn turn_after_joint(
   }
   if orders.length() == 0 {
     settle_double_guard(branch)
+    apply_double_eot(branch, my, opp)
     return finish(branch)
   }
   let mut sum = 0.0
@@ -725,7 +757,11 @@ fn turn_after_joint(
       return 0.0
     }
     let b2 = copy_field(branch)
-    sum = sum + eval_turn(cache, b2, orders[i], 0, [], 0, false, my, opp, finish)
+    sum = sum +
+      eval_turn(
+        cache, b2, orders[i], 0, [], 0, false, my, opp, finish,
+        branch_secondary=turns_left <= 1,
+      )
   }
   sum / n.to_double()
 }

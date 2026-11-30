@@ -160,6 +160,7 @@ fn set_slot_squad(s : DoubleFieldHp, idx : Int, squad : Int) -> Unit {
   if s.pos[idx] == squad {
     return
   }
+  reset_status_on_switch_out(s, idx, s.pos[idx])
   s.pos[idx] = squad
   zero_slot_ranks(s, idx)
   if idx < s.entered.length() {
@@ -487,13 +488,17 @@ fn eval_protect_turn(
   opp : Array[Combatant],
   finish : (DoubleFieldHp) -> Double,
   mv : @model.Move,
+  branch_secondary? : Bool = true,
 ) -> Double {
   let actor = actors[actor_idx]
   let slot = live_slot(state, actor)
   let den = stall_denominator(stall_at(state, slot))
   let kind = protect_kind(mv.name)
   let go = fn(s : DoubleFieldHp) -> Double {
-    eval_turn(cache, s, actors, actor_idx + 1, [], 0, false, my, opp, finish)
+    eval_turn(
+      cache, s, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+      branch_secondary=branch_secondary,
+    )
   }
   if den <= 1 {
     mark_protect_result(state, slot, true, kind)
@@ -615,12 +620,16 @@ fn eval_endure_turn(
   my : Array[Combatant],
   opp : Array[Combatant],
   finish : (DoubleFieldHp) -> Double,
+  branch_secondary? : Bool = true,
 ) -> Double {
   let actor = actors[actor_idx]
   let slot = live_slot(state, actor)
   let den = stall_denominator(stall_at(state, slot))
   let go = fn(s : DoubleFieldHp) -> Double {
-    eval_turn(cache, s, actors, actor_idx + 1, [], 0, false, my, opp, finish)
+    eval_turn(
+      cache, s, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+      branch_secondary=branch_secondary,
+    )
   }
   if den <= 1 {
     mark_endure_result(state, slot, true)
@@ -642,11 +651,15 @@ fn eval_ally_switch_turn(
   my : Array[Combatant],
   opp : Array[Combatant],
   finish : (DoubleFieldHp) -> Double,
+  branch_secondary? : Bool = true,
 ) -> Double {
   let actor = actors[actor_idx]
   let den = stall_denominator(sw_at(state, live_slot(state, actor)))
   let go = fn(s : DoubleFieldHp) -> Double {
-    eval_turn(cache, s, actors, actor_idx + 1, [], 0, false, my, opp, finish)
+    eval_turn(
+      cache, s, actors, actor_idx + 1, [], 0, false, my, opp, finish,
+      branch_secondary=branch_secondary,
+    )
   }
   if den <= 1 {
     commit_ally_switch(state, actor, true)

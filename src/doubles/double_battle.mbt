@@ -378,11 +378,14 @@ pub fn double_brings_ordered(n : Int) -> Array[DoubleBring] {
 
 ///|
 /// 同時行動の 1 体分。`Use` は対象を選ばない技。`UseOn` は選んだスロット。
-/// `BenchTo` は控え配列の添字。
+/// `BenchTo` は控え配列の添字。`Mega` / `MegaOn` は同じ技を撃つ宣言に
+/// メガシンカを足したもの。進化そのものは payoff 側が解決する。
 pub(all) enum DoubleAction {
   Use(Int)
   UseOn(Int, DoubleSlot)
   BenchTo(Int)
+  Mega(Int)
+  MegaOn(Int, DoubleSlot)
 } derive(Debug, Eq)
 
 ///|

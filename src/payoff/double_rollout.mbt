@@ -43,7 +43,9 @@
 ///
 /// 割合反動・自滅・吸収・自分への変化回復は先発が `eval_turn`、続きが
 /// `resolve_actor_sampled`。どちらも `double_self.mbt`。
-/// 入れないもの: こんらん、メロメロ、メガシンカ、ひらいしんの引きつけ、
+/// メガシンカは `double_mega.mbt`。ε = 0 はメガ後の期待ダメージが厳密に高いときだけ
+/// メガする（シングル MC の `mc_prefer_mega`）。同点はメガしない。
+/// 入れないもの: こんらん、メロメロ、ひらいしんの引きつけ、
 /// こうげき以外の能力ランク変化技、設置、ひるみ・能力変化の追加効果、
 /// 接触特性、天候、フィールド、最大 HP 反動、わるあがきの反動、
 /// やどりぎのタネ、いたみわけ、ねがいごと。
@@ -155,6 +157,7 @@ fn legal_slot_actions(
   actor : @doubles.DoubleSlot,
   field : @doubles.DoubleField,
   bench : Array[@doubles.DoubleOccupant],
+  can_mega? : Bool = false,
 ) -> Array[@doubles.DoubleAction] {
   let actions : Array[@doubles.DoubleAction] = []
   for i in 0..<mon.moves.length() {
@@ -169,12 +172,18 @@ fn legal_slot_actions(
           @doubles.Struck(xs) =>
             if xs.length() == 1 && xs[0] == slot {
               actions.push(@doubles.UseOn(i, slot))
+              if can_mega {
+                actions.push(@doubles.MegaOn(i, slot))
+              }
             }
           _ => ()
         }
       }
     } else {
       actions.push(@doubles.Use(i))
+      if can_mega {
+        actions.push(@doubles.Mega(i))
+      }
     }
   }
   for i in 0..<bench.length() {
@@ -334,6 +343,34 @@ fn best_attack_score(
         score_move_at(
           cache, state, is_me, squad, mon, slot, i, Some(chosen), targets, my, opp,
         )
+      @doubles.Mega(i) =>
+        score_move_at(
+          cache,
+          state,
+          is_me,
+          squad,
+          effective_combatant(mon, true),
+          slot,
+          i,
+          None,
+          targets,
+          my,
+          opp,
+        )
+      @doubles.MegaOn(i, chosen) =>
+        score_move_at(
+          cache,
+          state,
+          is_me,
+          squad,
+          effective_combatant(mon, true),
+          slot,
+          i,
+          Some(chosen),
+          targets,
+          my,
+          opp,
+        )
       @doubles.BenchTo(_) => 0.0
     }
     match action {
@@ -367,27 +404,34 @@ fn pick_slot_action(
   bench : Array[@doubles.DoubleOccupant],
   my : Array[Combatant],
   opp : Array[Combatant],
-) -> @doubles.DoubleAction? {
+  allow_mega? : Bool = true,
+) -> (@doubles.DoubleAction?, Bool) {
   let mine = targets_of(all_targets, squad)
-  let actions = legal_slot_actions(mon, mine, slot, field_of(state), bench)
+  let can_mega = allow_mega && slot_mega_available(state, slot, my, opp)
+  let actions = legal_slot_actions(
+    mon, mine, slot, field_of(state), bench, can_mega~,
+  )
   let n = actions.length()
   if n == 0 {
-    return None
+    return (None, false)
   }
   let draw = rollout_unit(rng)
   if draw < epsilon {
-    return Some(actions[rng.int(limit=n)])
+    return (Some(actions[rng.int(limit=n)]), false)
   }
-  let mut move_i = -1
-  let mut move_sc = 0.0
+  let mut plain_i = -1
+  let mut plain_sc = 0.0
+  let mut mega_i = -1
+  let mut mega_sc = 0.0
   let mut switch_i = -1
   let mut switch_sc = 0.0
+  let mega_mon = effective_combatant(mon, true)
   for i in 0..<n {
     match actions[i] {
       @doubles.BenchTo(b) =>
         if b >= 0 && b < bench_ids.length() {
           let incoming_squad = bench_ids[b]
-          let incoming = squad_mon(is_me, incoming_squad, my, opp)
+          let incoming = battle_mon(state, is_me, incoming_squad, my, opp)
           let sc = best_attack_score(
             cache,
             state,
@@ -408,29 +452,62 @@ fn pick_slot_action(
         let sc = score_move_at(
           cache, state, is_me, squad, mon, slot, mv, None, mine, my, opp,
         )
-        if move_i < 0 || sc > move_sc {
-          move_i = i
-          move_sc = sc
+        if plain_i < 0 || sc > plain_sc {
+          plain_i = i
+          plain_sc = sc
         }
       }
       @doubles.UseOn(mv, chosen) => {
         let sc = score_move_at(
           cache, state, is_me, squad, mon, slot, mv, Some(chosen), mine, my, opp,
         )
-        if move_i < 0 || sc > move_sc {
-          move_i = i
-          move_sc = sc
+        if plain_i < 0 || sc > plain_sc {
+          plain_i = i
+          plain_sc = sc
+        }
+      }
+      @doubles.Mega(mv) => {
+        let sc = score_move_at(
+          cache, state, is_me, squad, mega_mon, slot, mv, None, mine, my, opp,
+        )
+        if mega_i < 0 || sc > mega_sc {
+          mega_i = i
+          mega_sc = sc
+        }
+      }
+      @doubles.MegaOn(mv, chosen) => {
+        let sc = score_move_at(
+          cache,
+          state,
+          is_me,
+          squad,
+          mega_mon,
+          slot,
+          mv,
+          Some(chosen),
+          mine,
+          my,
+          opp,
+        )
+        if mega_i < 0 || sc > mega_sc {
+          mega_i = i
+          mega_sc = sc
         }
       }
     }
   }
+  let (move_i, move_sc) = if mega_i >= 0 && (plain_i < 0 || mega_sc > plain_sc) {
+    (mega_i, mega_sc)
+  } else {
+    (plain_i, plain_sc)
+  }
   if switch_i >= 0 && (move_i < 0 || switch_sc > move_sc + DOUBLE_SWITCH_HYSTERESIS) {
-    return Some(actions[switch_i])
+    return (Some(actions[switch_i]), true)
   }
   if move_i >= 0 {
-    return Some(actions[move_i])
+    return (Some(actions[move_i]), true)
   }
-  None
+  (None, true)
 }
 
 ///|
@@ -449,8 +526,8 @@ fn choose_side(
   let ids = bench_squads(state, is_me)
   let occ = bench_occupants(state, is_me, ids)
   let left_squad = state.pos[slot_index(left_slot)]
-  let left = if hp_at(state, left_slot) <= 0 {
-    None
+  let (left0, left_greedy) = if hp_at(state, left_slot) <= 0 {
+    (None, false)
   } else {
     pick_slot_action(
       cache,
@@ -459,7 +536,7 @@ fn choose_side(
       state,
       is_me,
       left_squad,
-      squad_mon(is_me, left_squad, my, opp),
+      battle_mon(state, is_me, left_squad, my, opp),
       left_slot,
       all_targets,
       ids,
@@ -468,6 +545,7 @@ fn choose_side(
       opp,
     )
   }
+  let mut left = left0
   match left {
     Some(@doubles.BenchTo(i)) =>
       if i >= 0 && i < occ.length() {
@@ -476,8 +554,8 @@ fn choose_side(
     _ => ()
   }
   let right_squad = state.pos[slot_index(right_slot)]
-  let right = if hp_at(state, right_slot) <= 0 {
-    None
+  let (right0, right_greedy) = if hp_at(state, right_slot) <= 0 {
+    (None, false)
   } else {
     pick_slot_action(
       cache,
@@ -486,7 +564,7 @@ fn choose_side(
       state,
       is_me,
       right_squad,
-      squad_mon(is_me, right_squad, my, opp),
+      battle_mon(state, is_me, right_squad, my, opp),
       right_slot,
       all_targets,
       ids,
@@ -495,7 +573,111 @@ fn choose_side(
       opp,
     )
   }
+  let mut right = right0
+  if left_greedy &&
+    right_greedy &&
+    option_declares_mega(left) &&
+    option_declares_mega(right) {
+    let lsc = policy_action_score(
+      cache, state, is_me, left_squad, left_slot, left, all_targets, my, opp,
+    )
+    let rsc = policy_action_score(
+      cache, state, is_me, right_squad, right_slot, right, all_targets, my, opp,
+    )
+    if rsc > lsc {
+      let (replaced, _) = pick_slot_action(
+        cache,
+        rng,
+        epsilon,
+        state,
+        is_me,
+        left_squad,
+        battle_mon(state, is_me, left_squad, my, opp),
+        left_slot,
+        all_targets,
+        ids,
+        occ,
+        my,
+        opp,
+        allow_mega=false,
+      )
+      left = replaced
+    } else {
+      let (replaced, _) = pick_slot_action(
+        cache,
+        rng,
+        epsilon,
+        state,
+        is_me,
+        right_squad,
+        battle_mon(state, is_me, right_squad, my, opp),
+        right_slot,
+        all_targets,
+        ids,
+        occ,
+        my,
+        opp,
+        allow_mega=false,
+      )
+      right = replaced
+    }
+  }
   (left, right, ids)
+}
+
+///|
+fn policy_action_score(
+  cache : DoubleEvalCache,
+  state : DoubleFieldHp,
+  is_me : Bool,
+  squad : Int,
+  slot : @doubles.DoubleSlot,
+  action : @doubles.DoubleAction?,
+  all_targets : Array[Array[Int]],
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Double {
+  let mon = battle_mon(state, is_me, squad, my, opp)
+  let mine = targets_of(all_targets, squad)
+  match action {
+    Some(@doubles.Use(i)) =>
+      score_move_at(
+        cache, state, is_me, squad, mon, slot, i, None, mine, my, opp,
+      )
+    Some(@doubles.UseOn(i, chosen)) =>
+      score_move_at(
+        cache, state, is_me, squad, mon, slot, i, Some(chosen), mine, my, opp,
+      )
+    Some(@doubles.Mega(i)) =>
+      score_move_at(
+        cache,
+        state,
+        is_me,
+        squad,
+        effective_combatant(mon, true),
+        slot,
+        i,
+        None,
+        mine,
+        my,
+        opp,
+      )
+    Some(@doubles.MegaOn(i, chosen)) =>
+      score_move_at(
+        cache,
+        state,
+        is_me,
+        squad,
+        effective_combatant(mon, true),
+        slot,
+        i,
+        Some(chosen),
+        mine,
+        my,
+        opp,
+      )
+    _ => 0.0
+  }
 }
 
 ///|
@@ -529,8 +711,8 @@ fn push_policy_actor(
   opp : Array[Combatant],
 ) -> Unit {
   let (move_idx, chosen) = match action {
-    Some(@doubles.Use(i)) => (i, None)
-    Some(@doubles.UseOn(i, slot)) => (i, Some(slot))
+    Some(@doubles.Use(i)) | Some(@doubles.Mega(i)) => (i, None)
+    Some(@doubles.UseOn(i, slot)) | Some(@doubles.MegaOn(i, slot)) => (i, Some(slot))
     _ => return
   }
   let slot = acting_slot(is_me, is_left)
@@ -538,7 +720,7 @@ fn push_policy_actor(
     return
   }
   let squad = state.pos[slot_index(slot)]
-  let mon = squad_mon(is_me, squad, my, opp)
+  let mon = battle_mon(state, is_me, squad, my, opp)
   if move_idx < 0 || move_idx >= mon.moves.length() {
     return
   }
@@ -597,7 +779,7 @@ fn rollout_land(
   if hp_at(state, target) <= 0 {
     return (0, false)
   }
-  let atk = squad_mon(actor.is_me, actor.squad, my, opp)
+  let atk = battle_mon(state, actor.is_me, actor.squad, my, opp)
   if actor.move_idx < 0 || actor.move_idx >= atk.moves.length() {
     return (0, false)
   }
@@ -664,7 +846,7 @@ fn resolve_actor_sampled(
   opp : Array[Combatant],
 ) -> Unit {
   let origin = live_slot(state, actor)
-  let mon = squad_mon(actor.is_me, actor.squad, my, opp)
+  let mon = battle_mon(state, actor.is_me, actor.squad, my, opp)
   let thaws = match move_of_actor(actor, my, opp) {
     Some(mv) => mc_move_thaws_user(mon, mv)
     None => false
@@ -730,7 +912,7 @@ fn resolve_actor_sampled(
       }
     None => ()
   }
-  let mon = squad_mon(actor.is_me, actor.squad, my, opp)
+  let mon = battle_mon(state, actor.is_me, actor.squad, my, opp)
   let acc = if actor.move_idx >= 0 && actor.move_idx < mon.moves.length() {
     mon.moves[actor.move_idx].accuracy
   } else {
@@ -790,7 +972,7 @@ fn send_best_bench(
     if squad < 0 || squad >= hps.length() || hps[squad] <= 0 {
       continue
     }
-    let mon = squad_mon(is_me, squad, my, opp)
+    let mon = battle_mon(state, is_me, squad, my, opp)
     let sc = best_attack_score(
       cache,
       state,
@@ -850,6 +1032,7 @@ fn play_policy_turn(
   apply_snapshot_switch(state, true, false, my_right, my_ids)
   apply_snapshot_switch(state, false, true, opp_left, opp_ids)
   apply_snapshot_switch(state, false, false, opp_right, opp_ids)
+  commit_turn_megas(state, my_left, my_right, opp_left, opp_right, my, opp)
   fire_entry_intimidate(state, my, opp)
   let actors : Array[DoubleActor] = []
   push_policy_actor(actors, state, true, true, my_left, my_targets, my, opp)

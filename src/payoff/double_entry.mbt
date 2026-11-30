@@ -35,8 +35,9 @@
 ///
 /// 入れないもの: スポットライト（available = 0）、よびみず（tokusei に無い）、
 /// ひらいしんの引きつけ（本文は電気技を寄せて無効にし特攻 +1。吸収と特攻上昇は
-/// ダブルのダメージ経路に無い）、しろいハーブ、メガシンカ、
-/// こうげき以外の能力ランク変化技。状態異常は `double_status.mbt`。
+/// ダブルのダメージ経路に無い）、しろいハーブ、
+/// こうげき以外の能力ランク変化技。メガシンカではいかくを撃たない
+/// （`double_mega.mbt`）。状態異常は `double_status.mbt`。
 
 ///|
 fn is_follow_me(name : String) -> Bool {
@@ -165,7 +166,7 @@ fn mon_at(
   opp : Array[Combatant],
 ) -> Combatant {
   let squad = if idx >= 0 && idx < state.pos.length() { state.pos[idx] } else { 0 }
-  squad_mon(idx < 2, squad, my, opp)
+  battle_mon(state, idx < 2, squad, my, opp)
 }
 
 ///|
@@ -387,7 +388,7 @@ fn drawn_index(
   let follow_i = state.follow[side]
   let rage_i = state.rage[side]
   let follow_ok = draw_alive(state, follow_i)
-  let attacker = squad_mon(actor.is_me, actor.squad, my, opp)
+  let attacker = battle_mon(state, actor.is_me, actor.squad, my, opp)
   let rage_ok = draw_alive(state, rage_i) && !powder_draw_blocked(attacker)
   if follow_ok && rage_ok {
     if state.rage_at[side] >= state.follow_at[side] {

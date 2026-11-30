@@ -9,7 +9,9 @@
 ///
 /// コードはメモキー用の整数。範囲は重ならない。
 /// 0 なし、1 まひ、2 やけど、3 どく、100+n もうどく (n=0..15)、
-/// 200+n ねむり (n=0..2)、300+n こおり (n=0..2)。
+/// 200+n ねむり (n=0..2)、300+n こおり (n=0..2)、400+n ねむる (n=0..2)。
+/// あくび（Drowsy）は 0 のまま。ねむるを 0 に潰すと回復だけが残り、
+/// 行動不能を払わずに評価される。
 ///
 /// ダメージ技の追加効果は、シングルと同じ `1-(1-p)^hits` をヒット数 variant で
 /// 平均した 1 回のベルヌーイにする。ダメージ自体は従来どおり平均 1 整数。
@@ -26,7 +28,8 @@ fn encode_status(s : @model.StatusCondition) -> Int {
     @model.BadPoison(n) => 100 + clamp_counter(n, 15)
     @model.Sleep(n) => 200 + clamp_counter(n, 2)
     @model.Freeze(n) => 300 + clamp_counter(n, 2)
-    @model.RestSleep(_) | @model.Drowsy(_) => 0
+    @model.RestSleep(n) => 400 + clamp_counter(n, 2)
+    @model.Drowsy(_) => 0
   }
 }
 
@@ -44,6 +47,8 @@ fn decode_status(n : Int) -> @model.StatusCondition {
     @model.Sleep(n - 200)
   } else if n >= 300 && n <= 302 {
     @model.Freeze(n - 300)
+  } else if n >= 400 && n <= 402 {
+    @model.RestSleep(n - 400)
   } else {
     @model.None
   }
@@ -368,8 +373,12 @@ fn apply_double_eot(
       continue
     }
     let mon = defender_of(state, slot, my, opp)
+    // たべのこしはシングルと同じく slip の前。分母は盤面の `pokemon.hp`
+    // （slip と同じプール）。シングルの EOT が渡す実数値最大 HP とは
+    // 盤面の単位が違うだけで、割合 max/16 は `eot_leftovers_heal` のまま。
+    let healed = eot_leftovers_heal(hp, mon.pokemon.hp, mon.item)
     let (next_hp, next_st) = eot_slip_active(
-      hp,
+      healed,
       status_slip_max_hp(mon),
       status_at(state, slot),
     )

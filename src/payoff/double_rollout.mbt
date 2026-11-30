@@ -41,9 +41,12 @@
 /// 続きのターンは行動不能と追加効果をその場で引く。ターン終了ダメージは
 /// 4 体の先発だけ。
 ///
+/// 割合反動・自滅・吸収・自分への変化回復は先発が `eval_turn`、続きが
+/// `resolve_actor_sampled`。どちらも `double_self.mbt`。
 /// 入れないもの: こんらん、メロメロ、メガシンカ、ひらいしんの引きつけ、
-/// こうげき以外の能力ランク変化技、設置、反動、回復、ひるみ・能力変化の追加効果、
-/// 接触特性、天候、フィールド。
+/// こうげき以外の能力ランク変化技、設置、ひるみ・能力変化の追加効果、
+/// 接触特性、天候、フィールド、最大 HP 反動、わるあがきの反動、
+/// やどりぎのタネ、いたみわけ、ねがいごと。
 
 ///|
 /// シングル `team_monte_carlo.mbt` の `SWITCH_HYSTERESIS` と同じ幅。
@@ -581,6 +584,7 @@ fn sample_action_order(
 }
 
 ///|
+/// 当たった 1 対象。(減った HP, 守られずに解決したか)。
 fn rollout_land(
   cache : DoubleEvalCache,
   state : DoubleFieldHp,
@@ -589,36 +593,37 @@ fn rollout_land(
   rng : @random.Rand,
   my : Array[Combatant],
   opp : Array[Combatant],
-) -> Unit {
+) -> (Int, Bool) {
   if hp_at(state, target) <= 0 {
-    return
+    return (0, false)
   }
   let atk = squad_mon(actor.is_me, actor.squad, my, opp)
   if actor.move_idx < 0 || actor.move_idx >= atk.moves.length() {
-    return
+    return (0, false)
   }
   let mv = atk.moves[actor.move_idx]
   let before = hp_at(state, target)
   apply_hit(cache, state, actor, target, my, opp)
   match double_guard_hit(state, actor, target, mv, atk.ability) {
-    GuardBlock(_) => return
+    GuardBlock(_) => return (0, false)
     _ => ()
   }
   let after = hp_at(state, target)
+  let lost = if before > after { before - after } else { 0 }
+  let def = defender_of(state, target, my, opp)
+  apply_double_drain(state, actor, mv, lost, def.ability, my, opp)
   if after > 0 {
     thaw_hit_target(state, target, mv)
   }
   if after <= 0 {
-    return
+    return (lost, true)
   }
-  let lost = if before > after { before - after } else { 0 }
   let origin = live_slot(state, actor)
   let boosted = if hand_boosted(state, origin) {
     helping_hand_move(mv)
   } else {
     mv
   }
-  let def = defender_of(state, target, my, opp)
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
   let burned = is_burned(status_at(state, origin))
   let secondary_p = if mv.power > 0 {
@@ -639,16 +644,14 @@ fn rollout_land(
     lost,
     secondary_p,
   )
-  if p <= 0.0 {
-    return
-  }
-  if p < 1.0 && !sample_hit(rng, p) {
-    return
+  if p <= 0.0 || (p < 1.0 && !sample_hit(rng, p)) {
+    return (lost, true)
   }
   match mv.status_effect {
     Some((k, _)) => set_status(state, target, @model.inflict_status(k))
     None => ()
   }
+  (lost, true)
 }
 
 ///|
@@ -720,6 +723,13 @@ fn resolve_actor_sampled(
       }
     None => ()
   }
+  match move_of_actor(actor, my, opp) {
+    Some(mv) =>
+      if mv.self_ko && damp_blocks(state, my, opp) {
+        return
+      }
+    None => ()
+  }
   let mon = squad_mon(actor.is_me, actor.squad, my, opp)
   let acc = if actor.move_idx >= 0 && actor.move_idx < mon.moves.length() {
     mon.moves[actor.move_idx].accuracy
@@ -727,12 +737,18 @@ fn resolve_actor_sampled(
     100
   }
   let p = hit_probability(acc)
+  let mut dealt = 0
+  let mut landed = false
   match strike_with_draw(state, actor, my, opp) {
     Miss => ()
     All(slots) =>
       for slot in slots {
         if sample_hit(rng, p) {
-          rollout_land(cache, state, actor, slot, rng, my, opp)
+          let (lost, hit) = rollout_land(cache, state, actor, slot, rng, my, opp)
+          dealt = dealt + lost
+          if hit {
+            landed = true
+          }
         }
       }
     OneOf(cands) => {
@@ -740,11 +756,16 @@ fn resolve_actor_sampled(
       if n > 0 {
         let slot = cands[rng.int(limit=n)]
         if sample_hit(rng, p) {
-          rollout_land(cache, state, actor, slot, rng, my, opp)
+          let (lost, hit) = rollout_land(cache, state, actor, slot, rng, my, opp)
+          dealt = dealt + lost
+          if hit {
+            landed = true
+          }
         }
       }
     }
   }
+  finish_double_self(state, actor, dealt, landed, my, opp)
 }
 
 ///|

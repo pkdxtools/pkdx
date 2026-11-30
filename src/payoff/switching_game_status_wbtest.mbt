@@ -20,6 +20,7 @@ fn mk_move(
   recoil_den? : Int = 1,
   self_ko? : Bool = false,
   recharge? : Bool = false,
+  healing? : @model.HealingEffect? = None,
 ) -> @model.Move {
   {
     name,
@@ -36,7 +37,7 @@ fn mk_move(
     recoil_den,
     self_ko,
     recharge,
-    healing: None,
+    healing,
     weather_set: None,
     field_set: None,
     flinch_chance: 0,

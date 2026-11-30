@@ -46,9 +46,11 @@
 /// 確率が 1 未満の追加効果は、呼び出し側が `branch_secondary` を渡したときだけ
 /// 枝を分ける。範囲の対象ごとに独立。
 ///
-/// 入れないもの: こんらん、メロメロ、設置、メガ、ばけのかわ、反動、自滅、回復、
+/// 割合反動・自滅・吸収・自分への変化回復は `double_self.mbt`。
+/// 入れないもの: こんらん、メロメロ、設置、メガ、ばけのかわ、
 /// ひるみ・能力ランクの追加効果、接触特性、ひらいしんの引きつけ、
-/// こうげき以外の能力ランク変化技、天候、フィールド。
+/// こうげき以外の能力ランク変化技、天候、フィールド、最大 HP 反動、
+/// わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 /// キングシールドの攻撃低下、トーチカのどく、ゴーストダイブの溜めは入れない。
 /// L2 ディスクには書かない。
 
@@ -821,8 +823,10 @@ fn turn_after(
 }
 
 ///|
-/// 命中した 1 対象。ダメージのあと、解凍してから状態異常を付ける。
+/// 命中した 1 対象。ダメージ、吸収、解凍、状態異常の順。
 /// 確率 1 は元の状態を書き換える。1 未満は成功側だけコピーする。
+/// `dealt` はその技でこれまでに減った HP の合計。`landed` は守られずに
+/// 解決した対象が既にあるか。
 fn land_and_continue(
   cache : DoubleEvalCache,
   state : DoubleFieldHp,
@@ -834,44 +838,50 @@ fn land_and_continue(
   opp : Array[Combatant],
   finish : (DoubleFieldHp) -> Double,
   branch_secondary : Bool,
+  dealt : Int,
+  landed : Bool,
 ) -> Double {
   let actor = actors[actor_idx]
   let target = pending[hit_idx]
-  let next = fn(s : DoubleFieldHp) -> Double {
+  let next = fn(s : DoubleFieldHp, d : Int, hit : Bool) -> Double {
     eval_turn(
       cache, s, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
       branch_secondary=branch_secondary,
+      dealt=d,
+      landed=hit,
     )
   }
   if hp_at(state, target) <= 0 {
-    return next(state)
+    return next(state, dealt, landed)
   }
   let atk = squad_mon(actor.is_me, actor.squad, my, opp)
   if actor.move_idx < 0 || actor.move_idx >= atk.moves.length() {
-    return next(state)
+    return next(state, dealt, landed)
   }
   let mv = atk.moves[actor.move_idx]
   let before = hp_at(state, target)
   apply_hit(cache, state, actor, target, my, opp)
   match double_guard_hit(state, actor, target, mv, atk.ability) {
-    GuardBlock(_) => return next(state)
+    GuardBlock(_) => return next(state, dealt, landed)
     _ => ()
   }
   let after = hp_at(state, target)
+  let lost = if before > after { before - after } else { 0 }
+  let dealt2 = dealt + lost
+  let def = defender_of(state, target, my, opp)
+  apply_double_drain(state, actor, mv, lost, def.ability, my, opp)
   if after > 0 {
     thaw_hit_target(state, target, mv)
   }
   if after <= 0 {
-    return next(state)
+    return next(state, dealt2, true)
   }
-  let lost = if before > after { before - after } else { 0 }
   let origin = live_slot(state, actor)
   let boosted = if hand_boosted(state, origin) {
     helping_hand_move(mv)
   } else {
     mv
   }
-  let def = defender_of(state, target, my, opp)
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
   let burned = is_burned(status_at(state, origin))
   let secondary_p = if mv.power > 0 {
@@ -893,22 +903,22 @@ fn land_and_continue(
     secondary_p,
   )
   if p <= 0.0 {
-    return next(state)
+    return next(state, dealt2, true)
   }
   let kind = match mv.status_effect {
-    None => return next(state)
+    None => return next(state, dealt2, true)
     Some((k, _)) => k
   }
   if p >= 1.0 {
     set_status(state, target, @model.inflict_status(kind))
-    return next(state)
+    return next(state, dealt2, true)
   }
   if mv.power > 0 && !branch_secondary {
-    return next(state)
+    return next(state, dealt2, true)
   }
   let yes = copy_field(state)
   set_status(yes, target, @model.inflict_status(kind))
-  p * next(yes) + (1.0 - p) * next(state)
+  p * next(yes, dealt2, true) + (1.0 - p) * next(state, dealt2, true)
 }
 
 ///|
@@ -923,8 +933,11 @@ fn resolve_one_hit(
   opp : Array[Combatant],
   finish : (DoubleFieldHp) -> Double,
   branch_secondary : Bool,
+  dealt : Int,
+  landed : Bool,
 ) -> Double {
   if hit_idx >= pending.length() {
+    finish_double_self(state, actors[actor_idx], dealt, landed, my, opp)
     return turn_after(
       cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
     )
@@ -941,22 +954,26 @@ fn resolve_one_hit(
     return eval_turn(
       cache, state, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
       branch_secondary=branch_secondary,
+      dealt=dealt,
+      landed=landed,
     )
   }
   if p >= 1.0 {
     return land_and_continue(
       cache, state, actors, actor_idx, pending, hit_idx, my, opp, finish,
-      branch_secondary,
+      branch_secondary, dealt, landed,
     )
   }
   let hit_state = copy_field(state)
   let v_hit = land_and_continue(
     cache, hit_state, actors, actor_idx, pending, hit_idx, my, opp, finish,
-    branch_secondary,
+    branch_secondary, dealt, landed,
   )
   let v_miss = eval_turn(
     cache, state, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
     branch_secondary=branch_secondary,
+    dealt=dealt,
+    landed=landed,
   )
   p * v_hit + (1.0 - p) * v_miss
 }
@@ -1019,11 +1036,22 @@ fn eval_actor_move(
       }
     None => ()
   }
+  match move_of_actor(actor, my, opp) {
+    Some(mv) =>
+      if mv.self_ko && damp_blocks(state, my, opp) {
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+        )
+      }
+    None => ()
+  }
   match strike_with_draw(state, actor, my, opp) {
-    Miss =>
+    Miss => {
+      finish_double_self(state, actor, 0, false, my, opp)
       turn_after(
         cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
       )
+    }
     All(slots) =>
       eval_turn(
         cache, state, actors, actor_idx, slots, 0, true, my, opp, finish,
@@ -1032,6 +1060,7 @@ fn eval_actor_move(
     OneOf(cands) => {
       let n = cands.length()
       if n == 0 {
+        finish_double_self(state, actor, 0, false, my, opp)
         turn_after(
           cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
@@ -1072,11 +1101,13 @@ fn eval_turn(
   opp : Array[Combatant],
   finish : (DoubleFieldHp) -> Double,
   branch_secondary? : Bool = true,
+  dealt? : Int = 0,
+  landed? : Bool = false,
 ) -> Double {
   if in_hits {
     return resolve_one_hit(
       cache, state, actors, actor_idx, pending, hit_idx, my, opp, finish,
-      branch_secondary,
+      branch_secondary, dealt, landed,
     )
   }
   if actor_idx >= actors.length() {

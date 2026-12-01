@@ -5,7 +5,8 @@
 /// 解決順: 交代を先に行い、その後に技を優先度の高い順、同優先度は素早さの速い順。
 /// 優先度はターン開始時の `effective_priority`（いたずらごころ / はやてのつばさ）。
 /// 素早さは `effective_speed` に未消費のこだわりスカーフを掛け、まひならさらに
-/// 1/2 する。行動順はこの値をターン開始時に固定する。メガは入れない。
+/// 1/2 する。メガシンカは交代のあと、いかくとこの値を読む前に確定する
+/// （`double_mega.mbt`）。行動順はその時点の値でターン中固定する。
 /// 同優先度かつ同素早さは、シングルが 2 者の両順序を 0.5 ずつ平均するのと同じく、
 /// その同速グループの全順列を等確率で平均する。
 /// 値は状態ではなく終端値の平均。
@@ -47,7 +48,7 @@
 /// 枝を分ける。範囲の対象ごとに独立。
 ///
 /// 割合反動・自滅・吸収・自分への変化回復は `double_self.mbt`。
-/// 入れないもの: こんらん、メロメロ、設置、メガ、ばけのかわ、
+/// 入れないもの: こんらん、メロメロ、設置、ばけのかわ、
 /// ひるみ・能力ランクの追加効果、接触特性、ひらいしんの引きつけ、
 /// こうげき以外の能力ランク変化技、天候、フィールド、最大 HP 反動、
 /// わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
@@ -89,6 +90,8 @@ priv struct DoubleFieldHp {
   follow_at : Array[Int]
   rage_at : Array[Int]
   draw_clock : Array[Int]
+  my_mega : Array[Int]
+  opp_mega : Array[Int]
 }
 
 ///|
@@ -205,6 +208,8 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     follow_at: copy_hp_row(s.follow_at),
     rage_at: copy_hp_row(s.rage_at),
     draw_clock: copy_hp_row(s.draw_clock),
+    my_mega: copy_hp_row(s.my_mega),
+    opp_mega: copy_hp_row(s.opp_mega),
   }
 }
 
@@ -426,6 +431,29 @@ fn mon_cache_key(c : Combatant, targets : Array[Int]) -> String {
       m.priority.to_string() +
       ":" +
       t.to_string()
+  }
+  match c.mega_form {
+    None => ()
+    Some(m) =>
+      s = s +
+        "|mega:" +
+        m.name_ja +
+        ":" +
+        m.type1 +
+        ":" +
+        m.type2 +
+        ":" +
+        m.ability +
+        ":" +
+        m.atk.to_string() +
+        ":" +
+        m.def_.to_string() +
+        ":" +
+        m.spa.to_string() +
+        ":" +
+        m.spd.to_string() +
+        ":" +
+        m.spe.to_string()
   }
   s
 }
@@ -727,11 +755,7 @@ fn defender_of(
   opp : Array[Combatant],
 ) -> Combatant {
   let squad = s.pos[slot_index(slot)]
-  if slot_is_mine(slot) {
-    my[squad]
-  } else {
-    opp[squad]
-  }
+  battle_mon(s, slot_is_mine(slot), squad, my, opp)
 }
 
 ///|
@@ -746,7 +770,7 @@ fn apply_hit(
   if hp_at(s, target) <= 0 {
     return
   }
-  let atk = squad_mon(actor.is_me, actor.squad, my, opp)
+  let atk = battle_mon(s, actor.is_me, actor.squad, my, opp)
   if actor.move_idx < 0 || actor.move_idx >= atk.moves.length() {
     return
   }
@@ -854,7 +878,7 @@ fn land_and_continue(
   if hp_at(state, target) <= 0 {
     return next(state, dealt, landed)
   }
-  let atk = squad_mon(actor.is_me, actor.squad, my, opp)
+  let atk = battle_mon(state, actor.is_me, actor.squad, my, opp)
   if actor.move_idx < 0 || actor.move_idx >= atk.moves.length() {
     return next(state, dealt, landed)
   }
@@ -1122,7 +1146,7 @@ fn eval_turn(
       cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
     )
   }
-  let mon = squad_mon(actor.is_me, actor.squad, my, opp)
+  let mon = battle_mon(state, actor.is_me, actor.squad, my, opp)
   let thaws = match move_of_actor(actor, my, opp) {
     Some(mv) => mc_move_thaws_user(mon, mv)
     None => false
@@ -1301,14 +1325,17 @@ fn push_mover(
     @doubles.FoeRight
   }
   let (move_idx, chosen) = match action {
-    Some(@doubles.Use(i)) => (i, None)
-    Some(@doubles.UseOn(i, chosen_slot)) => (i, Some(chosen_slot))
+    Some(@doubles.Use(i)) | Some(@doubles.Mega(i)) => (i, None)
+    Some(@doubles.UseOn(i, chosen_slot)) | Some(@doubles.MegaOn(i, chosen_slot)) =>
+      (i, Some(chosen_slot))
     _ => (-1, None)
   }
   if move_idx < 0 {
     return
   }
-  let mon = squad[squad_idx]
+  let mon = effective_combatant(
+    squad[squad_idx], mega_bit(state, is_me, squad_idx) != 0,
+  )
   if move_idx >= mon.moves.length() {
     return
   }
@@ -1385,6 +1412,8 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     follow_at: guard_zeros(2),
     rage_at: guard_zeros(2),
     draw_clock: guard_zeros(1),
+    my_mega: guard_zeros(my.length()),
+    opp_mega: guard_zeros(opp.length()),
   }
   for i in 0..<4 {
     s.entered[i] = 1
@@ -1451,10 +1480,33 @@ fn scripted_turn_field(
   let state = fresh_field(my, opp)
   apply_opening_stall(state, opening_stall)
   apply_opening_switch(state, opening_switch)
+  resolve_opening_turn(
+    cache, state, my, opp, my_targets, opp_targets, my_left, my_right, opp_left,
+    opp_right,
+  )
+}
+
+///|
+/// `state` はすでに初期いかく済み。状態を先に書いてから呼ぶ。
+fn resolve_opening_turn(
+  cache : DoubleEvalCache,
+  state : DoubleFieldHp,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+  my_targets : Array[Array[Int]],
+  opp_targets : Array[Array[Int]],
+  my_left : @doubles.DoubleAction?,
+  my_right : @doubles.DoubleAction?,
+  opp_left : @doubles.DoubleAction?,
+  opp_right : @doubles.DoubleAction?,
+) -> (Double, DoubleFieldHp) {
   apply_switch(state, true, true, my_left)
   apply_switch(state, true, false, my_right)
   apply_switch(state, false, true, opp_left)
   apply_switch(state, false, false, opp_right)
+  commit_turn_megas(
+    state, my_left, my_right, opp_left, opp_right, my, opp,
+  )
   fire_entry_intimidate(state, my, opp)
   let actors : Array[DoubleActor] = []
   push_mover(actors, true, true, my_left, my, my_targets, state)
@@ -1506,7 +1558,7 @@ fn side_joints(
   left_targets : Array[Int],
   right_targets : Array[Int],
 ) -> Array[@doubles.DoubleJointAction] {
-  @doubles.double_joint_actions(
+  let joints = @doubles.double_joint_actions(
     active_from(left, left_targets, true),
     active_from(right, right_targets, true),
     [@doubles.Alive, @doubles.Alive],
@@ -1514,6 +1566,7 @@ fn side_joints(
     @doubles.Alive,
     false,
   )
+  expand_mega_joints(joints, has_mega_form(left), has_mega_form(right))
 }
 
 ///|
@@ -1521,8 +1574,10 @@ fn translate_action(action : @doubles.DoubleAction?) -> @doubles.DoubleAction? {
   match action {
     None => None
     Some(@doubles.Use(i)) => Some(@doubles.Use(i))
+    Some(@doubles.Mega(i)) => Some(@doubles.Mega(i))
     Some(@doubles.BenchTo(i)) => Some(@doubles.BenchTo(i))
     Some(@doubles.UseOn(i, slot)) => Some(@doubles.UseOn(i, flip_slot(slot)))
+    Some(@doubles.MegaOn(i, slot)) => Some(@doubles.MegaOn(i, flip_slot(slot)))
   }
 }
 

@@ -18,8 +18,8 @@
 /// `turn_limit <= 1` は段階 1 の `joint_matrix_value` と同じ経路。
 ///
 /// メモはシングルの `value` と同じく、状態（位置・HP・状態異常・まもるの stall・
-/// サイドチェンジの stall・5 段階のパック・未処理の登場フラグ・残りターン）
-/// から値への写像。ターン内の盾・ワイドガード・ファストガード・てだすけ・
+/// サイドチェンジの stall・5 段階のパック・未処理の登場フラグ・メガした squad
+/// のビット・残りターン）から値への写像。ターン内の盾・ワイドガード・ファストガード・てだすけ・
 /// こらえるの旗・引きつけはキーに入れない。
 /// ダメージ平均は段階 1 の `DoubleEvalCache`。選出行列では
 /// `V(A,B) = -V(B,A)` を使い、同じ 4 対 4 を二度解かない。
@@ -39,7 +39,9 @@
 /// 付けない。変化技と確率 1 の追加効果はどの深さでも付ける。
 ///
 /// 割合反動・自滅・吸収・自分への変化回復は `eval_turn` と同じ `double_self.mbt`。
-/// 入れないもの: こんらん、メロメロ、メガシンカ、ひらいしんの引きつけ、
+/// メガシンカは `double_mega.mbt`。刈り込みはメガする行動としない行動を比べない。
+/// すでに進化している相手は、メガ後の種族値・タイプ・特性でダメージを比べる。
+/// 入れないもの: こんらん、メロメロ、ひらいしんの引きつけ、
 /// こうげき以外の能力ランク変化技、設置、ひるみ・能力変化の追加効果、
 /// 接触特性、天候、フィールド、最大 HP 反動、わるあがきの反動、
 /// やどりぎのタネ、いたみわけ、ねがいごと。
@@ -85,6 +87,8 @@ priv struct DoubleDpKey {
   b1 : Int
   b2 : Int
   b3 : Int
+  gm : Int
+  go : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -154,6 +158,8 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     b1: status_code_at(s, false, 1),
     b2: status_code_at(s, false, 2),
     b3: status_code_at(s, false, 3),
+    gm: pack_mega_bits(s.my_mega),
+    go: pack_mega_bits(s.opp_mega),
     turns,
   }
 }
@@ -182,6 +188,8 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     follow_at: copy_hp_row(s.follow_at),
     rage_at: copy_hp_row(s.rage_at),
     draw_clock: copy_hp_row(s.draw_clock),
+    my_mega: copy_hp_row(s.my_mega),
+    opp_mega: copy_hp_row(s.opp_mega),
   }
   let n = if pos.length() < 4 { pos.length() } else { 4 }
   for i in 0..<n {
@@ -228,15 +236,21 @@ fn pos_same(a : Array[Int], b : Array[Int]) -> Bool {
 }
 
 ///|
-fn living_mons(
+/// 刈り込みの比較相手。進化済みの squad はメガ後の種族値・タイプ・特性。
+/// ビットが 0 のときは `effective_combatant` が同じ参照を返す。
+fn living_battle_mons(
+  state : DoubleFieldHp,
+  is_me : Bool,
   hps : Array[Int],
-  squad : Array[Combatant],
+  my : Array[Combatant],
+  opp : Array[Combatant],
 ) -> Array[Combatant] {
+  let squad = if is_me { my } else { opp }
   let out : Array[Combatant] = []
   let n = if hps.length() < squad.length() { hps.length() } else { squad.length() }
   for i in 0..<n {
     if hps[i] > 0 {
-      out.push(squad[i])
+      out.push(battle_mon(state, is_me, i, my, opp))
     }
   }
   out
@@ -326,28 +340,23 @@ fn double_slot_move(
   mon : Combatant,
   action : @doubles.DoubleAction,
 ) -> @model.Move? {
-  match action {
-    @doubles.BenchTo(_) => None
-    @doubles.Use(i) =>
-      if i >= 0 && i < mon.moves.length() {
-        Some(mon.moves[i])
-      } else {
-        None
-      }
-    @doubles.UseOn(i, _) =>
-      if i >= 0 && i < mon.moves.length() {
-        Some(mon.moves[i])
-      } else {
-        None
-      }
+  let idx = match action {
+    @doubles.Use(i) | @doubles.Mega(i) | @doubles.UseOn(i, _) | @doubles.MegaOn(i, _) =>
+      i
+    @doubles.BenchTo(_) => -1
+  }
+  if idx >= 0 && idx < mon.moves.length() {
+    Some(mon.moves[idx])
+  } else {
+    None
   }
 }
 
 ///|
 fn action_code_of(targets : Array[Int], action : @doubles.DoubleAction) -> Int {
   match action {
-    @doubles.Use(i) => code_at(targets, i)
-    @doubles.UseOn(i, _) => code_at(targets, i)
+    @doubles.Use(i) | @doubles.Mega(i) | @doubles.UseOn(i, _) | @doubles.MegaOn(i, _) =>
+      code_at(targets, i)
     @doubles.BenchTo(_) => -1
   }
 }
@@ -355,7 +364,7 @@ fn action_code_of(targets : Array[Int], action : @doubles.DoubleAction) -> Int {
 ///|
 fn chosen_index_of(action : @doubles.DoubleAction) -> Int {
   match action {
-    @doubles.UseOn(_, slot) => slot_index(slot)
+    @doubles.UseOn(_, slot) | @doubles.MegaOn(_, slot) => slot_index(slot)
     _ => -1
   }
 }
@@ -453,16 +462,18 @@ fn prune_slot_actions(
   let drop = Array::make(n, false)
   let mut any_safe = false
   for i in 0..<n {
+    let view = mega_action_view(mon, actions[i])
     match double_slot_move(mon, actions[i]) {
       None => ()
       Some(mv) =>
         if foe_only_code(action_code_of(targets, actions[i])) &&
-          max_vs(cache, mon, mv, foes, ranks) > 0 {
+          max_vs(cache, view, mv, foes, ranks) > 0 {
           any_safe = true
         }
     }
   }
-  let mut kept_blank = false
+  let mut kept_plain = false
+  let mut kept_mega = false
   for i in 0..<n {
     match actions[i] {
       @doubles.BenchTo(_) => ()
@@ -470,20 +481,26 @@ fn prune_slot_actions(
         match double_slot_move(mon, actions[i]) {
           None => drop[i] = true
           Some(mv) => {
+            let view = mega_action_view(mon, actions[i])
             let code = action_code_of(targets, actions[i])
             let is_keep = keeps_zero_damage_move(mv.name) ||
               is_pure_status_infliction(mv) ||
               is_self_heal_status(mv)
             let blank = !is_keep &&
               (mv.category == @model.Status ||
-                (foe_only_code(code) && max_vs(cache, mon, mv, foes, ranks) == 0))
+                (foe_only_code(code) &&
+                  max_vs(cache, view, mv, foes, ranks) == 0))
             if blank {
+              let mega = action_declares_mega(actions[i])
+              let kept = if mega { kept_mega } else { kept_plain }
               if leaf && any_safe {
                 drop[i] = true
-              } else if kept_blank {
+              } else if kept {
                 drop[i] = true
+              } else if mega {
+                kept_mega = true
               } else {
-                kept_blank = true
+                kept_plain = true
               }
             }
           }
@@ -504,21 +521,24 @@ fn prune_slot_actions(
     match double_slot_move(mon, actions[i]) {
       None => ()
       Some(mi) => {
-        let pri_i = double_actor_priority(mon, mi)
+        let view_i = mega_action_view(mon, actions[i])
+        let pri_i = double_actor_priority(view_i, mi)
         let code_i = action_code_of(targets, actions[i])
         let chosen_i = chosen_index_of(actions[i])
         // 味方を巻く技は、仮のダメージ比較が当たる先とずれる。
         // 同じ威力・範囲の重複だけ落とす。相手だけに当たる技は、
         // 生存している相手全員へのダメージで比較する。
+        // メガする行動としない行動は、与ダメージが同じでも受ける側が変わる。
         if !foe_only_code(code_i) {
           for k in 0..<i {
-            if drop[k] {
+            if drop[k] || !same_mega_flag(actions[i], actions[k]) {
               continue
             }
             match double_slot_move(mon, actions[k]) {
               None => ()
               Some(mk) =>
-                if double_actor_priority(mon, mk) == pri_i &&
+                if double_actor_priority(mega_action_view(mon, actions[k]), mk) ==
+                  pri_i &&
                   mk.accuracy == mi.accuracy &&
                   mk.power == mi.power &&
                   mk.category == mi.category &&
@@ -532,18 +552,19 @@ fn prune_slot_actions(
           }
         } else {
           for k in 0..<n {
-            if k == i || drop[i] {
+            if k == i || drop[i] || !same_mega_flag(actions[i], actions[k]) {
               continue
             }
             match double_slot_move(mon, actions[k]) {
               None => ()
               Some(mk) =>
-                if double_actor_priority(mon, mk) == pri_i &&
+                if double_actor_priority(mega_action_view(mon, actions[k]), mk) ==
+                  pri_i &&
                   mk.accuracy == mi.accuracy &&
                   action_code_of(targets, actions[k]) == code_i &&
                   chosen_index_of(actions[k]) == chosen_i {
                   let rel = damages_cover(
-                    cache, mon, mk, mi, foes, allies, true, ranks,
+                    cache, view_i, mk, mi, foes, allies, true, ranks,
                   )
                   let same = same_status_effect(mk, mi)
                   let covered = secondary_covered_by(mk, mi)
@@ -596,6 +617,7 @@ fn raw_slot_actions(
     slot,
     field_of(state),
     bench_occupants(state, is_me, ids),
+    can_mega=slot_mega_available(state, slot, my, opp),
   )
 }
 
@@ -636,7 +658,8 @@ fn product_joints(
   let out : Array[@doubles.DoubleJointAction] = []
   for l in ls {
     for r in rs {
-      if !same_bench_action(l, r) {
+      if !same_bench_action(l, r) &&
+        !(option_declares_mega(l) && option_declares_mega(r)) {
         out.push({ left: l, right: r })
       }
     }
@@ -661,16 +684,16 @@ fn prune_one_slot(
     return actions
   }
   let squad = state.pos[slot_index(slot)]
-  let mon = squad_mon(is_me, squad, my, opp)
+  let mon = battle_mon(state, is_me, squad, my, opp)
   let foes = if is_me {
-    living_mons(state.opp_hp, opp)
+    living_battle_mons(state, false, state.opp_hp, my, opp)
   } else {
-    living_mons(state.my_hp, my)
+    living_battle_mons(state, true, state.my_hp, my, opp)
   }
   let allies = if is_me {
-    living_mons(state.my_hp, my)
+    living_battle_mons(state, true, state.my_hp, my, opp)
   } else {
-    living_mons(state.opp_hp, opp)
+    living_battle_mons(state, false, state.opp_hp, my, opp)
   }
   prune_slot_actions(
     cache,
@@ -729,6 +752,9 @@ fn turn_after_joint(
   apply_snapshot_switch(branch, true, false, my_right, my_ids)
   apply_snapshot_switch(branch, false, true, opp_left, opp_ids)
   apply_snapshot_switch(branch, false, false, opp_right, opp_ids)
+  commit_turn_megas(
+    branch, my_left, my_right, opp_left, opp_right, my, opp,
+  )
   fire_entry_intimidate(branch, my, opp)
   let actors : Array[DoubleActor] = []
   push_policy_actor(actors, branch, true, true, my_left, my_targets, my, opp)

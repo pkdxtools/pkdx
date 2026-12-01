@@ -175,7 +175,7 @@ fn apply_double_drain(
     return
   }
   let origin = live_slot(state, actor)
-  let mon = squad_mon(actor.is_me, actor.squad, my, opp)
+  let mon = battle_mon(state, actor.is_me, actor.squad, my, opp)
   write_user_healing(state, origin, mon, mv, lost, defender_ability)
 }
 
@@ -195,7 +195,7 @@ fn finish_double_self(
     None => ()
     Some(mv) => {
       let origin = live_slot(state, actor)
-      let mon = squad_mon(actor.is_me, actor.squad, my, opp)
+      let mon = battle_mon(state, actor.is_me, actor.squad, my, opp)
       if hp_at(state, origin) > 0 && !blocks_percent_recoil(mon.ability) {
         let hps = [hp_at(state, origin)]
         apply_recoil(hps, 0, mv, dealt)

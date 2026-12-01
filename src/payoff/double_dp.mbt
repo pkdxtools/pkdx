@@ -42,8 +42,9 @@
 /// メガシンカは `double_mega.mbt`。刈り込みはメガする行動としない行動を比べない。
 /// すでに進化している相手は、メガ後の種族値・タイプ・特性でダメージを比べる。
 /// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
+/// 設置は `double_hazard.mbt`。層はメモキーに入れる。
 /// 入れないもの: こんらん、メロメロ、よびみず（tokusei に無い）、
-/// こうげき以外の能力ランク変化技、設置、ひるみ・能力変化の追加効果、
+/// こうげき以外の能力ランク変化技、ひるみ・能力変化の追加効果、
 /// 接触特性、天候、フィールド、最大 HP 反動、わるあがきの反動、
 /// やどりぎのタネ、いたみわけ、ねがいごと。
 
@@ -90,6 +91,7 @@ priv struct DoubleDpKey {
   b3 : Int
   gm : Int
   go : Int
+  hz : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -161,6 +163,7 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     b3: status_code_at(s, false, 3),
     gm: pack_mega_bits(s.my_mega),
     go: pack_mega_bits(s.opp_mega),
+    hz: pack_hazard_layers(s),
     turns,
   }
 }
@@ -191,6 +194,8 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     draw_clock: copy_hp_row(s.draw_clock),
     my_mega: copy_hp_row(s.my_mega),
     opp_mega: copy_hp_row(s.opp_mega),
+    hazards: copy_hp_row(s.hazards),
+    hazard_in: copy_hp_row(s.hazard_in),
   }
   let n = if pos.length() < 4 { pos.length() } else { 4 }
   for i in 0..<n {
@@ -200,6 +205,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
       if i < next.entered.length() {
         next.entered[i] = 1
       }
+      mark_hazard_entry(next, i)
       clear_draw_slot(next, slot_of_index(i))
       if i < next.stall.length() {
         next.stall[i] = 0
@@ -440,8 +446,9 @@ fn damages_cover(
 ///|
 /// 葉では劣る技と、攻撃があるときの「何もしない」を落とす。
 /// まもる・てだすけ・ワイドガード・ファストガード・こらえる・サイドチェンジと、
-/// このゆびとまれ・いかりのこな、変化技の状態異常、自分を回復する変化技は
-/// 葉でも残す。ダメージが同じでも、反動が大きい・吸収が小さい・自滅だけ
+/// このゆびとまれ・いかりのこな、変化技の状態異常、自分を回復する変化技、
+/// 設置を張る変化技・きりばらい・おかたづけ・コートチェンジは葉でも残す。
+/// ダメージが同じでも、反動が大きい・吸収が小さい・自滅だけ
 /// 付いている技は残す側にしない。葉でダメージが厳密に勝る技は、追加効果を
 /// 覆えて、かつ使用者 HP が悪くならないときだけ残す側にする。
 /// 割合の比較なので、実回復が威力で逆転していても弱い吸収は残す。
@@ -756,6 +763,7 @@ fn turn_after_joint(
   commit_turn_megas(
     branch, my_left, my_right, opp_left, opp_right, my, opp,
   )
+  apply_pending_entry_hazards(branch, my, opp)
   fire_entry_intimidate(branch, my, opp)
   let actors : Array[DoubleActor] = []
   push_policy_actor(actors, branch, true, true, my_left, my_targets, my, opp)
@@ -1040,6 +1048,7 @@ fn double_dp_value(
   if search.failed.val {
     return 0.0
   }
+  apply_pending_entry_hazards(state, my, opp)
   if !any_hp(state.my_hp) {
     return -1.0
   }

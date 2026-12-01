@@ -112,7 +112,8 @@ fn keeps_zero_damage_move(name : String) -> Bool {
   is_redirect_move(name) ||
   is_fast_guard(name) ||
   is_endure(name) ||
-  is_ally_switch(name)
+  is_ally_switch(name) ||
+  keeps_hazard_move(name)
 }
 
 ///|
@@ -166,6 +167,7 @@ fn set_slot_squad(s : DoubleFieldHp, idx : Int, squad : Int) -> Unit {
   if idx < s.entered.length() {
     s.entered[idx] = 1
   }
+  mark_hazard_entry(s, idx)
   clear_draw_slot(s, slot_of_index(idx))
   if idx < s.stall.length() {
     s.stall[idx] = 0

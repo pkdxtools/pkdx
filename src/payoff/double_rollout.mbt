@@ -45,7 +45,8 @@
 /// `resolve_actor_sampled`。どちらも `double_self.mbt`。
 /// メガシンカは `double_mega.mbt`。ε = 0 はメガ後の期待ダメージが厳密に高いときだけ
 /// メガする（シングル MC の `mc_prefer_mega`）。同点はメガしない。
-/// 入れないもの: こんらん、メロメロ、ひらいしんの引きつけ、
+/// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
+/// 入れないもの: こんらん、メロメロ、よびみず（tokusei に無い）、
 /// こうげき以外の能力ランク変化技、設置、ひるみ・能力変化の追加効果、
 /// 接触特性、天候、フィールド、最大 HP 反動、わるあがきの反動、
 /// やどりぎのタネ、いたみわけ、ねがいごと。
@@ -790,6 +791,10 @@ fn rollout_land(
     GuardBlock(_) => return (0, false)
     _ => ()
   }
+  if rod_nullifies(state, actor, target, my, opp) {
+    raise_rod_spa(state, target)
+    return (0, false)
+  }
   let after = hp_at(state, target)
   let lost = if before > after { before - after } else { 0 }
   let def = defender_of(state, target, my, opp)
@@ -925,7 +930,12 @@ fn resolve_actor_sampled(
     Miss => ()
     All(slots) =>
       for slot in slots {
-        if sample_hit(rng, p) {
+        let p_hit = if rod_nullifies(state, actor, slot, my, opp) {
+          1.0
+        } else {
+          p
+        }
+        if sample_hit(rng, p_hit) {
           let (lost, hit) = rollout_land(cache, state, actor, slot, rng, my, opp)
           dealt = dealt + lost
           if hit {
@@ -937,7 +947,12 @@ fn resolve_actor_sampled(
       let n = cands.length()
       if n > 0 {
         let slot = cands[rng.int(limit=n)]
-        if sample_hit(rng, p) {
+        let p_hit = if rod_nullifies(state, actor, slot, my, opp) {
+          1.0
+        } else {
+          p
+        }
+        if sample_hit(rng, p_hit) {
           let (lost, hit) = rollout_land(cache, state, actor, slot, rng, my, opp)
           dealt = dealt + lost
           if hit {

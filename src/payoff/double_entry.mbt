@@ -33,11 +33,11 @@
 /// ランクはスロットの `[A, B, C, D, S]`。交代で 0 に戻してからいかくを掛ける。
 /// メモキーは 5 段階を 1 整数にパックし、未処理の登場フラグも入れる。
 ///
-/// 入れないもの: スポットライト（available = 0）、よびみず（tokusei に無い）、
-/// ひらいしんの引きつけ（本文は電気技を寄せて無効にし特攻 +1。吸収と特攻上昇は
-/// ダブルのダメージ経路に無い）、しろいハーブ、
-/// こうげき以外の能力ランク変化技。メガシンカではいかくを撃たない
-/// （`double_mega.mbt`）。状態異常は `double_status.mbt`。
+/// ひらいしんの引きつけは下の `strike_with_draw`。よびみずは
+/// `tokusei.json` に無いので寄せない。スポットライトは available = 0。
+/// しろいハーブと、こうげき以外の能力ランク変化技は入れない。
+/// メガシンカではいかくを撃たない（`double_mega.mbt`）。
+/// 状態異常は `double_status.mbt`。
 
 ///|
 fn is_follow_me(name : String) -> Bool {
@@ -406,16 +406,208 @@ fn drawn_index(
 }
 
 ///|
+/// ひらいしん。champout `50e7233` の `tokuseiinfo_syn.json`
+/// `TOKUSEIINFO_SYN_031`（jpn）: 「でんきタイプの技を自分によせつける。
+/// その技は効かずに特攻が１段階上がる。」usa は "draws in all Electric-type
+/// moves"。範囲の名前は `help_syn.json` `help_11_11_00`: 相手は
+/// 「自分以外の１匹」。自分は `help_11_11_01`、味方は `help_11_11_02`、
+/// 全体・相手全体・相手ランダムは同ファイルの続き。
+///
+/// よせない範囲は Showdown `getMoveTargets` が `RedirectTarget` を呼ばない
+/// 全体（target 4 / 5 / 6 / 8）と場（10 / 11 / 12）と自分（7）。
+/// 相手（0）と相手ランダム（9）は `normal` に直し、自分以外の生存者なら
+/// 味方でも受ける。自分か味方（1）と味方（2 / 14）は味方だけ。
+/// 使用者自身には寄せない。`is_absorb_non_foe_target_move`（じゅうでん、
+/// でんじふゆう、エレキフィールド、じばそうさ）も寄せない。
+///
+/// このゆびとまれ・いかりのこなは `onFoeRedirectTargetPriority: 1`、
+/// ひらいしんは 0。`priorityEvent` は先に返した方で終わるので、
+/// 引きつけ技が有効なら特性は上書きしない。本文は「相手を選ぶ技」だけ
+/// なので target 9 は特性側が受ける（Showdown の randomNormal は
+/// Follow Me も受けるが、本文を優先する）。全体技はどちらも寄せない。
+/// 当たったひらいしんは、守られていなければダメージも状態も無く特攻 +1。
+/// 命中より前（`hitStepTryHitEvent` が `hitStepAccuracy` の前）なので
+/// 外れ枝は作らない。+6 でも無効のまま。範囲技は寄せず、当たった
+/// ひらいしんだけ無効にして特攻 +1。
+///
+/// 複数いるときは Showdown `compareRedirectOrder` の速い方。同速の
+/// effectOrder（特性が付いた順）は盤面に無いので、スロットの若い方
+/// （自左、自右、相手左、相手右）に固定する。素早さは麻痺・スカーフ・
+/// 素早さランク込みの `double_speed_now`。ひんしは寄せない。
+/// 判定は `battle_mon` / `defender_of`（メガ後）。
+///
+/// かたやぶり（`TOKUSEIINFO_SYN_104`、breakable）は寄せず、直接当たっても
+/// 無効にも特攻上昇にもしない。すじがねいり（`TOKUSEIINFO_SYN_242`
+/// 「技を引き受ける特性や技の影響を無視する」）は特性の寄せも、
+/// このゆびとまれ・いかりのこなも受けない。直接ひらいしんへ撃った技の
+/// 無効と特攻 +1 は残る。よびみず・かがくへんかガス・アビリティシールドは
+/// tokusei に無い。スポットライトは available = 0。
+fn ignores_move_draw(ability : String) -> Bool {
+  ability == "すじがねいり"
+}
+
+///|
+fn electric_now(atk : Combatant, mv : @model.Move) -> Bool {
+  @damage.resolve_effective_move_type(mv, @model.Weather::None, atk.ability) ==
+  "でんき"
+}
+
+///|
+fn rod_redirects(code : Int) -> Bool {
+  code == 0 || code == 1 || code == 2 || code == 9 || code == 14
+}
+
+///|
+fn rod_can_take(
+  code : Int,
+  user : @doubles.DoubleSlot,
+  holder : @doubles.DoubleSlot,
+) -> Bool {
+  if slot_index(user) == slot_index(holder) {
+    return false
+  }
+  let ally = slot_is_mine(user) == slot_is_mine(holder)
+  if code == 0 || code == 9 {
+    true
+  } else if code == 1 || code == 2 || code == 14 {
+    ally
+  } else {
+    false
+  }
+}
+
+///|
+fn strike_has_target(strike : DoubleStrike) -> Bool {
+  match strike {
+    All(slots) => slots.length() > 0
+    OneOf(slots) => slots.length() > 0
+    Miss => false
+  }
+}
+
+///|
+/// 寄せ先のスロット。無ければ -1。
+fn rod_draw_index(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Int {
+  if !rod_redirects(actor.target_code) {
+    return -1
+  }
+  let atk = battle_mon(state, actor.is_me, actor.squad, my, opp)
+  if is_mold_breaker_ability(atk.ability) {
+    return -1
+  }
+  match move_of_actor(actor, my, opp) {
+    None => -1
+    Some(mv) => {
+      if @damage.is_absorb_non_foe_target_move(mv.name) || !electric_now(atk, mv) {
+        return -1
+      }
+      let user = live_slot(state, actor)
+      let slots = [
+        @doubles.MyLeft, @doubles.MyRight, @doubles.FoeLeft, @doubles.FoeRight,
+      ]
+      let mut best = -1
+      let mut best_spe = 0
+      for holder in slots {
+        if hp_at(state, holder) <= 0 ||
+          !rod_can_take(actor.target_code, user, holder) {
+          continue
+        }
+        let mon = defender_of(state, holder, my, opp)
+        if mon.ability != "ひらいしん" {
+          continue
+        }
+        let spe = double_speed_now(state, holder, mon)
+        let idx = slot_index(holder)
+        if best < 0 || spe > best_spe || (spe == best_spe && idx < best) {
+          best = idx
+          best_spe = spe
+        }
+      }
+      best
+    }
+  }
+}
+
+///|
+/// この着弾を無効にして特攻 +1 にするか。寄せと、範囲で本人に当たったとき。
+fn rod_nullifies(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  target : @doubles.DoubleSlot,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Bool {
+  if hp_at(state, target) <= 0 {
+    return false
+  }
+  if slot_index(live_slot(state, actor)) == slot_index(target) {
+    return false
+  }
+  let def = defender_of(state, target, my, opp)
+  if def.ability != "ひらいしん" {
+    return false
+  }
+  let atk = battle_mon(state, actor.is_me, actor.squad, my, opp)
+  if is_mold_breaker_ability(atk.ability) {
+    return false
+  }
+  match move_of_actor(actor, my, opp) {
+    None => false
+    Some(mv) =>
+      !@damage.is_absorb_non_foe_target_move(mv.name) && electric_now(atk, mv)
+  }
+}
+
+///|
+fn raise_rod_spa(state : DoubleFieldHp, target : @doubles.DoubleSlot) -> Unit {
+  let i = slot_index(target)
+  set_rank(state, i, 2, clamp_rank_for("ひらいしん", field_rank(state, i, 2) + 1))
+}
+
+///|
+/// かたやぶりのでんきは、ダメージ計算の特性無効を外す。
+fn defender_for_electric_break(
+  atk : Combatant,
+  def : Combatant,
+  mv : @model.Move,
+) -> Combatant {
+  if def.ability != "ひらいしん" || !is_mold_breaker_ability(atk.ability) {
+    return def
+  }
+  if @damage.is_absorb_non_foe_target_move(mv.name) || !electric_now(atk, mv) {
+    return def
+  }
+  { ..def, ability: "" }
+}
+
+///|
 fn strike_with_draw(
   state : DoubleFieldHp,
   actor : DoubleActor,
   my : Array[Combatant],
   opp : Array[Combatant],
 ) -> DoubleStrike {
-  let draw = drawn_index(state, actor, my, opp)
-  if draw < 0 {
-    strike_plan(state, actor, my, opp)
+  let atk = battle_mon(state, actor.is_me, actor.squad, my, opp)
+  let stalwart = ignores_move_draw(atk.ability)
+  if !stalwart {
+    let draw = drawn_index(state, actor, my, opp)
+    if draw >= 0 {
+      return All([slot_of_index(draw)])
+    }
+  }
+  let base = strike_plan(state, actor, my, opp)
+  if stalwart || !strike_has_target(base) {
+    return base
+  }
+  let rod = rod_draw_index(state, actor, my, opp)
+  if rod < 0 {
+    base
   } else {
-    All([slot_of_index(draw)])
+    All([slot_of_index(rod)])
   }
 }

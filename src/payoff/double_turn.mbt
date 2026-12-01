@@ -48,8 +48,9 @@
 /// 枝を分ける。範囲の対象ごとに独立。
 ///
 /// 割合反動・自滅・吸収・自分への変化回復は `double_self.mbt`。
+/// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
 /// 入れないもの: こんらん、メロメロ、設置、ばけのかわ、
-/// ひるみ・能力ランクの追加効果、接触特性、ひらいしんの引きつけ、
+/// ひるみ・能力ランクの追加効果、接触特性、よびみず（tokusei に無い）、
 /// こうげき以外の能力ランク変化技、天候、フィールド、最大 HP 反動、
 /// わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 /// キングシールドの攻撃低下、トーチカのどく、ゴーストダイブの溜めは入れない。
@@ -781,7 +782,9 @@ fn apply_hit(
   } else {
     mv
   }
-  let def = defender_of(s, target, my, opp)
+  let def = defender_for_electric_break(
+    atk, defender_of(s, target, my, opp), boosted,
+  )
   let stage = stage_for_move(boosted, read_ranks(s, slot_index(origin)))
   let burned = is_burned(status_at(s, origin))
   match double_guard_hit(s, actor, target, mv, atk.ability) {
@@ -889,6 +892,10 @@ fn land_and_continue(
     GuardBlock(_) => return next(state, dealt, landed)
     _ => ()
   }
+  if rod_nullifies(state, actor, target, my, opp) {
+    raise_rod_spa(state, target)
+    return next(state, dealt, landed)
+  }
   let after = hp_at(state, target)
   let lost = if before > after { before - after } else { 0 }
   let dealt2 = dealt + lost
@@ -973,7 +980,12 @@ fn resolve_one_hit(
   } else {
     100
   }
-  let p = hit_probability(acc)
+  let target = pending[hit_idx]
+  let p = if rod_nullifies(state, actor, target, my, opp) {
+    1.0
+  } else {
+    hit_probability(acc)
+  }
   if p <= 0.0 {
     return eval_turn(
       cache, state, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,

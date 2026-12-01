@@ -196,6 +196,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     opp_mega: copy_hp_row(s.opp_mega),
     hazards: copy_hp_row(s.hazards),
     hazard_in: copy_hp_row(s.hazard_in),
+    hazard_live: s.hazard_live,
   }
   let n = if pos.length() < 4 { pos.length() } else { 4 }
   for i in 0..<n {

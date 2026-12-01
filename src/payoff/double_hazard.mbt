@@ -29,6 +29,9 @@
 /// バインド・やどりぎのタネはダブルの状態に無い。
 /// ホイールスピンは available = 0 なので入れない。
 ///
+/// 先発と控えのどちらにも設置へ触る技が無いときは `hazard_live = 0`。
+/// 着弾時の再ダメージ計算と設置技の分岐は通さない。
+/// 層が 0 のあいだは交代順のソートもせず、入場フラグだけ戻す。
 /// 発動は交代とひんし補充で入ったスロットだけ。先発には掛けない。
 /// 同じターンに入った両スロットは、素早さの速い方から
 /// ステルスロック、まきびし、ねばねばネット、どくびしの順（`apply_entry_hazards`）。
@@ -235,6 +238,9 @@ fn on_hazard_connect(
   my : Array[Combatant],
   opp : Array[Combatant],
 ) -> Unit {
+  if state.hazard_live == 0 || !move_touches_hazards(mv.name) {
+    return
+  }
   let atk = battle_mon(state, actor.is_me, actor.squad, my, opp)
   if mv.power > 0 &&
     mv.category != @model.Status &&
@@ -324,6 +330,42 @@ fn keeps_hazard_move(name : String) -> Bool {
   name == "きりばらい" ||
   name == "おかたづけ" ||
   name == "コートチェンジ"
+}
+
+///|
+fn move_touches_hazards(name : String) -> Bool {
+  keeps_hazard_move(name) ||
+  hazard_on_hit_kind(name) != 0 ||
+  clears_user_hazards(name)
+}
+
+///|
+fn combatant_has_hazard_move(mon : Combatant) -> Bool {
+  for mv in mon.moves {
+    if move_touches_hazards(mv.name) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// 先発と控えのどちらにも設置へ触る技が無い。
+fn roster_has_hazard_move(
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Bool {
+  for mon in my {
+    if combatant_has_hazard_move(mon) {
+      return true
+    }
+  }
+  for mon in opp {
+    if combatant_has_hazard_move(mon) {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -440,6 +482,17 @@ fn apply_pending_entry_hazards(
   my : Array[Combatant],
   opp : Array[Combatant],
 ) -> Unit {
+  if !any_double_hazard(state) {
+    let n = if state.hazard_in.length() < 4 {
+      state.hazard_in.length()
+    } else {
+      4
+    }
+    for i in 0..<n {
+      state.hazard_in[i] = 0
+    }
+    return
+  }
   let order = hazard_switch_order(state, my, opp)
   for idx in order {
     apply_one_entry_hazard(state, idx, my, opp)

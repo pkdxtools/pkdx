@@ -909,12 +909,12 @@ fn resolve_actor_sampled(
       } else if is_rage_powder(mv.name) {
         mark_rage(state, live_slot(state, actor))
         return
-      } else if is_hazard_setter(mv.name) {
+      } else if state.hazard_live != 0 && is_hazard_setter(mv.name) {
         sample_accurate_side(
           state, rng, mv, fn(s) { commit_hazard_setter(s, actor, mv, my, opp) },
         )
         return
-      } else if mv.name == "コートチェンジ" {
+      } else if state.hazard_live != 0 && mv.name == "コートチェンジ" {
         sample_accurate_side(state, rng, mv, fn(s) { commit_court_change(s) })
         return
       }

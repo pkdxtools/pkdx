@@ -96,6 +96,7 @@ priv struct DoubleFieldHp {
   opp_mega : Array[Int]
   hazards : Array[Int]
   hazard_in : Array[Int]
+  hazard_live : Int
 }
 
 ///|
@@ -216,6 +217,7 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     opp_mega: copy_hp_row(s.opp_mega),
     hazards: copy_hp_row(s.hazards),
     hazard_in: copy_hp_row(s.hazard_in),
+    hazard_live: s.hazard_live,
   }
 }
 
@@ -1075,12 +1077,12 @@ fn eval_actor_move(
         return turn_after(
           cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
-      } else if is_hazard_setter(mv.name) {
+      } else if state.hazard_live != 0 && is_hazard_setter(mv.name) {
         return eval_accurate_side(
           cache, state, actors, actor_idx, my, opp, finish, branch_secondary, mv,
           fn(s) { commit_hazard_setter(s, actor, mv, my, opp) },
         )
-      } else if mv.name == "コートチェンジ" {
+      } else if state.hazard_live != 0 && mv.name == "コートチェンジ" {
         return eval_accurate_side(
           cache, state, actors, actor_idx, my, opp, finish, branch_secondary, mv,
           fn(s) { commit_court_change(s) },
@@ -1444,6 +1446,7 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     opp_mega: guard_zeros(opp.length()),
     hazards: guard_zeros(8),
     hazard_in: guard_zeros(4),
+    hazard_live: if roster_has_hazard_move(my, opp) { 1 } else { 0 },
   }
   for i in 0..<4 {
     s.entered[i] = 1

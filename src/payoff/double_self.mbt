@@ -191,6 +191,9 @@ fn finish_double_self(
   my : Array[Combatant],
   opp : Array[Combatant],
 ) -> Unit {
+  if state.effect_live != 0 {
+    apply_self_stats(state, actor, dealt, landed, my, opp)
+  }
   match move_of_actor(actor, my, opp) {
     None => ()
     Some(mv) => {

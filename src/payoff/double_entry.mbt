@@ -35,7 +35,7 @@
 ///
 /// ひらいしんの引きつけは下の `strike_with_draw`。よびみずは
 /// `tokusei.json` に無いので寄せない。スポットライトは available = 0。
-/// しろいハーブと、こうげき以外の能力ランク変化技は入れない。
+/// しろいハーブは入れない。技の能力ランク変化は `double_effect.mbt`。
 /// メガシンカではいかくを撃たない（`double_mega.mbt`）。
 /// 状態異常は `double_status.mbt`。
 

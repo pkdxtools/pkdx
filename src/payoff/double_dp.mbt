@@ -43,10 +43,12 @@
 /// すでに進化している相手は、メガ後の種族値・タイプ・特性でダメージを比べる。
 /// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
 /// 設置は `double_hazard.mbt`。層はメモキーに入れる。
+/// ひるみと能力ランク変化は `double_effect.mbt`。fresh はメモキーに入れる。
+/// ひるみそのものはターン内だけで、キーに入れない。
 /// 入れないもの: こんらん、メロメロ、よびみず（tokusei に無い）、
-/// こうげき以外の能力ランク変化技、ひるみ・能力変化の追加効果、
-/// 接触特性、天候、フィールド、最大 HP 反動、わるあがきの反動、
-/// やどりぎのタネ、いたみわけ、ねがいごと。
+/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
+/// てんのめぐみ（tokusei に無い）、接触特性、天候、フィールド、
+/// 最大 HP 反動、わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 
 ///|
 const DOUBLE_DP_SADDLE_TOL : Double = 1.0e-10
@@ -92,6 +94,7 @@ priv struct DoubleDpKey {
   gm : Int
   go : Int
   hz : Int
+  fr : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -164,6 +167,7 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     gm: pack_mega_bits(s.my_mega),
     go: pack_mega_bits(s.opp_mega),
     hz: pack_hazard_layers(s),
+    fr: s.fresh,
     turns,
   }
 }
@@ -197,6 +201,10 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     hazards: copy_hp_row(s.hazards),
     hazard_in: copy_hp_row(s.hazard_in),
     hazard_live: s.hazard_live,
+    flinched: 0,
+    effect_live: s.effect_live,
+    fresh: s.fresh,
+    fresh_live: s.fresh_live,
   }
   let n = if pos.length() < 4 { pos.length() } else { 4 }
   for i in 0..<n {
@@ -207,6 +215,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
         next.entered[i] = 1
       }
       mark_hazard_entry(next, i)
+      mark_slot_fresh(next, i)
       clear_draw_slot(next, slot_of_index(i))
       if i < next.stall.length() {
         next.stall[i] = 0
@@ -494,7 +503,9 @@ fn prune_slot_actions(
             let code = action_code_of(targets, actions[i])
             let is_keep = keeps_zero_damage_move(mv.name) ||
               is_pure_status_infliction(mv) ||
-              is_self_heal_status(mv)
+              is_self_heal_status(mv) ||
+              mv.stat_effects.length() > 0 ||
+              mv.flinch_chance > 0
             let blank = !is_keep &&
               (mv.category == @model.Status ||
                 (foe_only_code(code) &&
@@ -576,7 +587,8 @@ fn prune_slot_actions(
                     cache, view_i, mk, mi, foes, allies, true, ranks,
                   )
                   let same = same_status_effect(mk, mi)
-                  let covered = secondary_covered_by(mk, mi)
+                  let covered = secondary_covered_by(mk, mi) &&
+                    effects_covered_by(mk, mi)
                   let self_ok = self_hp_not_worse(mk, mi)
                   let self_eq = self_cost_equal(mk, mi)
                   if (rel == 0 && self_eq && k < i && same) ||

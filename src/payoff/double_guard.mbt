@@ -190,6 +190,7 @@ fn set_slot_squad(s : DoubleFieldHp, idx : Int, squad : Int) -> Unit {
   if idx < s.sw_held.length() {
     s.sw_held[idx] = 0
   }
+  mark_slot_fresh(s, idx)
 }
 
 ///|

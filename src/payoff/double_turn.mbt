@@ -50,9 +50,11 @@
 /// 割合反動・自滅・吸収・自分への変化回復は `double_self.mbt`。
 /// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
 /// 設置の設置・積層・登場時の発動は `double_hazard.mbt`。
+/// ひるみと能力ランク変化は `double_effect.mbt`。
 /// 入れないもの: こんらん、メロメロ、ばけのかわ、
-/// ひるみ・能力ランクの追加効果、接触特性、よびみず（tokusei に無い）、
-/// こうげき以外の能力ランク変化技、天候、フィールド、最大 HP 反動、
+/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
+/// てんのめぐみ（tokusei に無い）、接触特性、よびみず（tokusei に無い）、
+/// 天候、フィールド、最大 HP 反動、
 /// わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 /// キングシールドの攻撃低下、トーチカのどく、ゴーストダイブの溜めは入れない。
 /// L2 ディスクには書かない。
@@ -97,6 +99,10 @@ priv struct DoubleFieldHp {
   hazards : Array[Int]
   hazard_in : Array[Int]
   hazard_live : Int
+  mut flinched : Int
+  effect_live : Int
+  mut fresh : Int
+  fresh_live : Int
 }
 
 ///|
@@ -160,6 +166,7 @@ priv struct DoubleMeanKey {
 priv struct DoubleCachedHit {
   dmg : Int
   status_p : Double
+  flinch_p : Double
 }
 
 ///|
@@ -218,6 +225,10 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     hazards: copy_hp_row(s.hazards),
     hazard_in: copy_hp_row(s.hazard_in),
     hazard_live: s.hazard_live,
+    flinched: s.flinched,
+    effect_live: s.effect_live,
+    fresh: s.fresh,
+    fresh_live: s.fresh_live,
   }
 }
 
@@ -576,21 +587,27 @@ fn double_hit_parts(
   atk_burn : Bool,
 ) -> DoubleCachedHit {
   if mv.category == @model.Status || mv.power <= 0 {
-    return { dmg: 0, status_p: 0.0 }
+    return { dmg: 0, status_p: 0.0, flinch_p: 0.0 }
   }
   let input = { ..build_input_with_ranks(atk, def, mv, stage, 0), is_double: true }
   let r = @damage.calc_damage(input)
   if r.is_immune {
-    return { dmg: 0, status_p: 0.0 }
+    return { dmg: 0, status_p: 0.0, flinch_p: 0.0 }
   }
   let mean = weighted_mean_floor(outcomes_from_calc_result(r, mv.category, false))
   let chance = match mv.status_effect {
     Some((_, c)) => c
     None => 0
   }
+  let flinch_p = if mv.flinch_chance <= 0 {
+    0.0
+  } else {
+    marginal_status_p(r, mv.flinch_chance)
+  }
   {
     dmg: apply_burn_to_mean(mean, mv.category, atk_burn),
     status_p: marginal_status_p(r, chance),
+    flinch_p,
   }
 }
 
@@ -915,6 +932,12 @@ fn land_and_continue(
   if after <= 0 {
     return next(state, dealt2, true)
   }
+  if state.effect_live != 0 {
+    return land_with_effects(
+      cache, state, actors, actor_idx, pending, hit_idx, my, opp, finish,
+      branch_secondary, dealt2, true, target, mv, atk, def, lost,
+    )
+  }
   let origin = live_slot(state, actor)
   let boosted = if hand_boosted(state, origin) {
     helping_hand_move(mv)
@@ -1035,6 +1058,17 @@ fn eval_actor_move(
 ) -> Double {
   let actor = actors[actor_idx]
   let origin = live_slot(state, actor)
+  if state.effect_live != 0 || state.fresh_live != 0 {
+    match move_of_actor(actor, my, opp) {
+      Some(mv) =>
+        if double_move_fails(state, actors, actor_idx, mv, my, opp) {
+          return turn_after(
+            cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+          )
+        }
+      None => ()
+    }
+  }
   match move_of_actor(actor, my, opp) {
     Some(mv) =>
       if is_helping_hand(mv.name) {
@@ -1158,6 +1192,9 @@ fn eval_turn(
   dealt? : Int = 0,
   landed? : Bool = false,
 ) -> Double {
+  if !in_hits && actor_idx == 0 && state.effect_live != 0 {
+    state.flinched = 0
+  }
   if in_hits {
     return resolve_one_hit(
       cache, state, actors, actor_idx, pending, hit_idx, my, opp, finish,
@@ -1165,6 +1202,9 @@ fn eval_turn(
     )
   }
   if actor_idx >= actors.length() {
+    if state.fresh_live != 0 {
+      consume_turn_fresh(state, actors)
+    }
     settle_double_guard(state)
     apply_double_eot(state, my, opp)
     return finish(state)
@@ -1174,6 +1214,11 @@ fn eval_turn(
   if hp_at(state, origin) <= 0 {
     return turn_after(
       cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+    )
+  }
+  if state.effect_live != 0 && flag_at(state.flinched, slot_index(origin)) == 1 {
+    return stop_for_flinch(
+      cache, state, actors, actor_idx, my, opp, finish, branch_secondary,
     )
   }
   let mon = battle_mon(state, actor.is_me, actor.squad, my, opp)
@@ -1420,6 +1465,7 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
   for i in 0..<opp.length() {
     opp_hp[i] = opp[i].pokemon.hp
   }
+  let (effect_live, fresh_live) = roster_effect_flags(my, opp)
   let s = {
     pos: [0, 1, 0, 1],
     my_hp,
@@ -1447,6 +1493,10 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     hazards: guard_zeros(8),
     hazard_in: guard_zeros(4),
     hazard_live: if roster_has_hazard_move(my, opp) { 1 } else { 0 },
+    flinched: 0,
+    effect_live,
+    fresh: if fresh_live != 0 { 15 } else { 0 },
+    fresh_live,
   }
   for i in 0..<4 {
     s.entered[i] = 1
@@ -1532,6 +1582,7 @@ fn resolve_opening_turn(
   my_right : @doubles.DoubleAction?,
   opp_left : @doubles.DoubleAction?,
   opp_right : @doubles.DoubleAction?,
+  branch_secondary? : Bool = true,
 ) -> (Double, DoubleFieldHp) {
   apply_switch(state, true, true, my_left)
   apply_switch(state, true, false, my_right)
@@ -1561,6 +1612,7 @@ fn resolve_opening_turn(
     let v = eval_turn(
       cache, branch, orders[i], 0, [], 0, false, my, opp,
       fn(s) { double_terminal(s, my, opp) },
+      branch_secondary=branch_secondary,
     )
     if i == 0 {
       first = branch

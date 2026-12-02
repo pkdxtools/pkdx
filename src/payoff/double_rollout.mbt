@@ -47,10 +47,11 @@
 /// メガする（シングル MC の `mc_prefer_mega`）。同点はメガしない。
 /// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
 /// 設置は `double_hazard.mbt`。
+/// ひるみと能力ランク変化は `double_effect.mbt`。抽選は `sample_hit`。
 /// 入れないもの: こんらん、メロメロ、よびみず（tokusei に無い）、
-/// こうげき以外の能力ランク変化技、ひるみ・能力変化の追加効果、
-/// 接触特性、天候、フィールド、最大 HP 反動、わるあがきの反動、
-/// やどりぎのタネ、いたみわけ、ねがいごと。
+/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
+/// てんのめぐみ（tokusei に無い）、接触特性、天候、フィールド、
+/// 最大 HP 反動、わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 
 ///|
 /// シングル `team_monte_carlo.mbt` の `SWITCH_HYSTERESIS` と同じ幅。
@@ -777,6 +778,8 @@ fn rollout_land(
   rng : @random.Rand,
   my : Array[Combatant],
   opp : Array[Combatant],
+  actors? : Array[DoubleActor] = [],
+  actor_idx? : Int = 0,
 ) -> (Int, Bool) {
   if hp_at(state, target) <= 0 {
     return (0, false)
@@ -805,6 +808,13 @@ fn rollout_land(
     thaw_hit_target(state, target, mv)
   }
   if after <= 0 {
+    return (lost, true)
+  }
+  if state.effect_live != 0 {
+    rollout_connected_effects(
+      cache, state, actors, actor_idx, actor, target, mv, atk, def, lost, rng,
+      my, opp,
+    )
     return (lost, true)
   }
   let origin = live_slot(state, actor)
@@ -851,8 +861,14 @@ fn resolve_actor_sampled(
   rng : @random.Rand,
   my : Array[Combatant],
   opp : Array[Combatant],
+  actors? : Array[DoubleActor] = [],
+  actor_idx? : Int = 0,
 ) -> Unit {
   let origin = live_slot(state, actor)
+  if state.effect_live != 0 && flag_at(state.flinched, slot_index(origin)) == 1 {
+    sample_flinch_stop(state, actor, rng, my, opp)
+    return
+  }
   let mon = battle_mon(state, actor.is_me, actor.squad, my, opp)
   let thaws = match move_of_actor(actor, my, opp) {
     Some(mv) => mc_move_thaws_user(mon, mv)
@@ -862,6 +878,15 @@ fn resolve_actor_sampled(
   set_status(state, origin, attempt.post_status)
   if !attempt.acts {
     return
+  }
+  if state.effect_live != 0 || state.fresh_live != 0 {
+    match move_of_actor(actor, my, opp) {
+      Some(mv) =>
+        if double_move_fails(state, actors, actor_idx, mv, my, opp) {
+          return
+        }
+      None => ()
+    }
   }
   match move_of_actor(actor, my, opp) {
     Some(mv) =>
@@ -946,7 +971,9 @@ fn resolve_actor_sampled(
           p
         }
         if sample_hit(rng, p_hit) {
-          let (lost, hit) = rollout_land(cache, state, actor, slot, rng, my, opp)
+          let (lost, hit) = rollout_land(
+            cache, state, actor, slot, rng, my, opp, actors~, actor_idx~,
+          )
           dealt = dealt + lost
           if hit {
             landed = true
@@ -963,7 +990,9 @@ fn resolve_actor_sampled(
           p
         }
         if sample_hit(rng, p_hit) {
-          let (lost, hit) = rollout_land(cache, state, actor, slot, rng, my, opp)
+          let (lost, hit) = rollout_land(
+            cache, state, actor, slot, rng, my, opp, actors~, actor_idx~,
+          )
           dealt = dealt + lost
           if hit {
             landed = true
@@ -1065,11 +1094,20 @@ fn play_policy_turn(
   push_policy_actor(actors, state, true, false, my_right, my_targets, my, opp)
   push_policy_actor(actors, state, false, true, opp_left, opp_targets, my, opp)
   push_policy_actor(actors, state, false, false, opp_right, opp_targets, my, opp)
+  if state.effect_live != 0 {
+    state.flinched = 0
+  }
   let order = sample_action_order(actors, rng)
-  for actor in order {
+  for i in 0..<order.length() {
+    let actor = order[i]
     if hp_at(state, live_slot(state, actor)) > 0 {
-      resolve_actor_sampled(cache, state, actor, rng, my, opp)
+      resolve_actor_sampled(
+        cache, state, actor, rng, my, opp, actors=order, actor_idx=i,
+      )
     }
+  }
+  if state.fresh_live != 0 {
+    consume_turn_fresh(state, order)
   }
   settle_double_guard(state)
   apply_double_eot(state, my, opp)

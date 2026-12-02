@@ -49,7 +49,8 @@
 ///
 /// 割合反動・自滅・吸収・自分への変化回復は `double_self.mbt`。
 /// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
-/// 入れないもの: こんらん、メロメロ、設置、ばけのかわ、
+/// 設置の設置・積層・登場時の発動は `double_hazard.mbt`。
+/// 入れないもの: こんらん、メロメロ、ばけのかわ、
 /// ひるみ・能力ランクの追加効果、接触特性、よびみず（tokusei に無い）、
 /// こうげき以外の能力ランク変化技、天候、フィールド、最大 HP 反動、
 /// わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
@@ -93,6 +94,9 @@ priv struct DoubleFieldHp {
   draw_clock : Array[Int]
   my_mega : Array[Int]
   opp_mega : Array[Int]
+  hazards : Array[Int]
+  hazard_in : Array[Int]
+  hazard_live : Int
 }
 
 ///|
@@ -211,6 +215,9 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     draw_clock: copy_hp_row(s.draw_clock),
     my_mega: copy_hp_row(s.my_mega),
     opp_mega: copy_hp_row(s.opp_mega),
+    hazards: copy_hp_row(s.hazards),
+    hazard_in: copy_hp_row(s.hazard_in),
+    hazard_live: s.hazard_live,
   }
 }
 
@@ -896,6 +903,7 @@ fn land_and_continue(
     raise_rod_spa(state, target)
     return next(state, dealt, landed)
   }
+  on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)
   let lost = if before > after { before - after } else { 0 }
   let dealt2 = dealt + lost
@@ -1068,6 +1076,16 @@ fn eval_actor_move(
         mark_rage(state, origin)
         return turn_after(
           cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+        )
+      } else if state.hazard_live != 0 && is_hazard_setter(mv.name) {
+        return eval_accurate_side(
+          cache, state, actors, actor_idx, my, opp, finish, branch_secondary, mv,
+          fn(s) { commit_hazard_setter(s, actor, mv, my, opp) },
+        )
+      } else if state.hazard_live != 0 && mv.name == "コートチェンジ" {
+        return eval_accurate_side(
+          cache, state, actors, actor_idx, my, opp, finish, branch_secondary, mv,
+          fn(s) { commit_court_change(s) },
         )
       }
     None => ()
@@ -1426,6 +1444,9 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     draw_clock: guard_zeros(1),
     my_mega: guard_zeros(my.length()),
     opp_mega: guard_zeros(opp.length()),
+    hazards: guard_zeros(8),
+    hazard_in: guard_zeros(4),
+    hazard_live: if roster_has_hazard_move(my, opp) { 1 } else { 0 },
   }
   for i in 0..<4 {
     s.entered[i] = 1
@@ -1519,6 +1540,7 @@ fn resolve_opening_turn(
   commit_turn_megas(
     state, my_left, my_right, opp_left, opp_right, my, opp,
   )
+  apply_pending_entry_hazards(state, my, opp)
   fire_entry_intimidate(state, my, opp)
   let actors : Array[DoubleActor] = []
   push_mover(actors, true, true, my_left, my, my_targets, state)

@@ -46,8 +46,9 @@
 /// メガシンカは `double_mega.mbt`。ε = 0 はメガ後の期待ダメージが厳密に高いときだけ
 /// メガする（シングル MC の `mc_prefer_mega`）。同点はメガしない。
 /// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
+/// 設置は `double_hazard.mbt`。
 /// 入れないもの: こんらん、メロメロ、よびみず（tokusei に無い）、
-/// こうげき以外の能力ランク変化技、設置、ひるみ・能力変化の追加効果、
+/// こうげき以外の能力ランク変化技、ひるみ・能力変化の追加効果、
 /// 接触特性、天候、フィールド、最大 HP 反動、わるあがきの反動、
 /// やどりぎのタネ、いたみわけ、ねがいごと。
 
@@ -795,6 +796,7 @@ fn rollout_land(
     raise_rod_spa(state, target)
     return (0, false)
   }
+  on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)
   let lost = if before > after { before - after } else { 0 }
   let def = defender_of(state, target, my, opp)
@@ -906,6 +908,14 @@ fn resolve_actor_sampled(
         return
       } else if is_rage_powder(mv.name) {
         mark_rage(state, live_slot(state, actor))
+        return
+      } else if state.hazard_live != 0 && is_hazard_setter(mv.name) {
+        sample_accurate_side(
+          state, rng, mv, fn(s) { commit_hazard_setter(s, actor, mv, my, opp) },
+        )
+        return
+      } else if state.hazard_live != 0 && mv.name == "コートチェンジ" {
+        sample_accurate_side(state, rng, mv, fn(s) { commit_court_change(s) })
         return
       }
     None => ()
@@ -1048,6 +1058,7 @@ fn play_policy_turn(
   apply_snapshot_switch(state, false, true, opp_left, opp_ids)
   apply_snapshot_switch(state, false, false, opp_right, opp_ids)
   commit_turn_megas(state, my_left, my_right, opp_left, opp_right, my, opp)
+  apply_pending_entry_hazards(state, my, opp)
   fire_entry_intimidate(state, my, opp)
   let actors : Array[DoubleActor] = []
   push_policy_actor(actors, state, true, true, my_left, my_targets, my, opp)
@@ -1129,6 +1140,7 @@ fn expected_scripted_turn(
   apply_switch(state, true, false, my_right)
   apply_switch(state, false, true, opp_left)
   apply_switch(state, false, false, opp_right)
+  apply_pending_entry_hazards(state, my, opp)
   fire_entry_intimidate(state, my, opp)
   let actors : Array[DoubleActor] = []
   push_mover(actors, true, true, my_left, my, my_targets, state)

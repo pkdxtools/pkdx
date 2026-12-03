@@ -287,6 +287,7 @@ fn fire_entry_intimidate(
   my : Array[Combatant],
   opp : Array[Combatant],
 ) -> Unit {
+  fire_board_on_entry(state, my, opp)
   let order = order_entrants(state, my, opp)
   for idx in order {
     if mon_at(state, idx, my, opp).ability != "いかく" {

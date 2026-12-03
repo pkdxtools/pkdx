@@ -46,9 +46,10 @@
 /// ひるみと能力ランク変化は `double_effect.mbt`。fresh はメモキーに入れる。
 /// ひるみそのものはターン内だけで、キーに入れない。
 /// こんらん・メロメロ・あくびは `double_volatile.mbt`。カウンタはメモキーに入れる。
+/// 天候とフィールドは `double_board.mbt`。`board_live = 0` のメモは `wf = 0`。
 /// 入れないもの: よびみず（シャリタツの特性。引きつけは未接続）、
 /// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
-/// てんのめぐみ（tokusei に無い）、接触特性、天候、フィールド、
+/// てんのめぐみ（tokusei に無い）、接触特性、
 /// 最大 HP 反動、わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 
 ///|
@@ -99,6 +100,7 @@ priv struct DoubleDpKey {
   cf : Int
   at : Int
   iu : Int
+  wf : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -175,6 +177,7 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     cf: s.confusion,
     at: s.attract,
     iu: s.used_item,
+    wf: pack_board(s),
     turns,
   }
 }
@@ -216,6 +219,11 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     confusion: s.confusion,
     attract: s.attract,
     used_item: s.used_item,
+    board_live: s.board_live,
+    weather: s.weather,
+    weather_turns: s.weather_turns,
+    field: s.field,
+    field_turns: s.field_turns,
   }
   let n = if pos.length() < 4 { pos.length() } else { 4 }
   for i in 0..<n {
@@ -404,17 +412,36 @@ fn foe_only_code(code : Int) -> Bool {
 }
 
 ///|
+fn prune_mean(
+  cache : DoubleEvalCache,
+  atk : Combatant,
+  foe : Combatant,
+  mv : @model.Move,
+  stage : Int,
+  weather : @model.Weather,
+  field : @model.Field,
+) -> Int {
+  if weather == @model.Weather::None && field == @model.Field::None {
+    cached_move_mean(cache, atk, foe, mv, stage=stage)
+  } else {
+    board_cached_hit(cache, atk, foe, mv, stage, false, weather, field).dmg
+  }
+}
+
+///|
 fn max_vs(
   cache : DoubleEvalCache,
   atk : Combatant,
   mv : @model.Move,
   foes : Array[Combatant],
   ranks : Array[Int],
+  weather? : @model.Weather = @model.Weather::None,
+  field? : @model.Field = @model.Field::None,
 ) -> Int {
   let stage = stage_for_move(mv, ranks)
   let mut best = 0
   for foe in foes {
-    let d = cached_move_mean(cache, atk, foe, mv, stage=stage)
+    let d = prune_mean(cache, atk, foe, mv, stage, weather, field)
     if d > best {
       best = d
     }
@@ -432,13 +459,15 @@ fn damages_cover(
   allies : Array[Combatant],
   foe_only : Bool,
   ranks : Array[Int],
+  weather? : @model.Weather = @model.Weather::None,
+  field? : @model.Field = @model.Field::None,
 ) -> Int {
   let sa = stage_for_move(a, ranks)
   let sb = stage_for_move(b, ranks)
   let mut strict = false
   for foe in foes {
-    let da = cached_move_mean(cache, atk, foe, a, stage=sa)
-    let db = cached_move_mean(cache, atk, foe, b, stage=sb)
+    let da = prune_mean(cache, atk, foe, a, sa, weather, field)
+    let db = prune_mean(cache, atk, foe, b, sb, weather, field)
     if da < db {
       return -1
     }
@@ -448,8 +477,8 @@ fn damages_cover(
   }
   if !foe_only {
     for ally in allies {
-      let da = cached_move_mean(cache, atk, ally, a, stage=sa)
-      let db = cached_move_mean(cache, atk, ally, b, stage=sb)
+      let da = prune_mean(cache, atk, ally, a, sa, weather, field)
+      let db = prune_mean(cache, atk, ally, b, sb, weather, field)
       if da > db {
         return -1
       }
@@ -484,6 +513,8 @@ fn prune_slot_actions(
   allies : Array[Combatant],
   leaf : Bool,
   ranks? : Array[Int] = [],
+  weather? : @model.Weather = @model.Weather::None,
+  field? : @model.Field = @model.Field::None,
 ) -> Array[@doubles.DoubleAction] {
   let n = actions.length()
   if n == 0 {
@@ -497,7 +528,7 @@ fn prune_slot_actions(
       None => ()
       Some(mv) =>
         if foe_only_code(action_code_of(targets, actions[i])) &&
-          max_vs(cache, view, mv, foes, ranks) > 0 {
+          max_vs(cache, view, mv, foes, ranks, weather~, field~) > 0 {
           any_safe = true
         }
     }
@@ -523,7 +554,7 @@ fn prune_slot_actions(
             let blank = !is_keep &&
               (mv.category == @model.Status ||
                 (foe_only_code(code) &&
-                  max_vs(cache, view, mv, foes, ranks) == 0))
+                  max_vs(cache, view, mv, foes, ranks, weather~, field~) == 0))
             if blank {
               let mega = action_declares_mega(actions[i])
               let kept = if mega { kept_mega } else { kept_plain }
@@ -598,7 +629,8 @@ fn prune_slot_actions(
                   action_code_of(targets, actions[k]) == code_i &&
                   chosen_index_of(actions[k]) == chosen_i {
                   let rel = damages_cover(
-                    cache, view_i, mk, mi, foes, allies, true, ranks,
+                    cache, view_i, mk, mi, foes, allies, true, ranks, weather~,
+                    field~,
                   )
                   let same = same_status_effect(mk, mi)
                   let covered = secondary_covered_by(mk, mi) &&
@@ -730,16 +762,31 @@ fn prune_one_slot(
   } else {
     living_battle_mons(state, false, state.opp_hp, my, opp)
   }
-  prune_slot_actions(
-    cache,
-    mon,
-    targets_of(all_targets, squad),
-    actions,
-    foes,
-    allies,
-    leaf,
-    ranks=read_ranks(state, slot_index(slot)),
-  )
+  if state.board_live == 0 {
+    prune_slot_actions(
+      cache,
+      mon,
+      targets_of(all_targets, squad),
+      actions,
+      foes,
+      allies,
+      leaf,
+      ranks=read_ranks(state, slot_index(slot)),
+    )
+  } else {
+    prune_slot_actions(
+      cache,
+      mon,
+      targets_of(all_targets, squad),
+      actions,
+      foes,
+      allies,
+      leaf,
+      ranks=read_ranks(state, slot_index(slot)),
+      weather=state.weather,
+      field=state.field,
+    )
+  }
 }
 
 ///|

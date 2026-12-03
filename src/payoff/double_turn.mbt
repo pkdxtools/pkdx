@@ -52,10 +52,12 @@
 /// 設置の設置・積層・登場時の発動は `double_hazard.mbt`。
 /// ひるみと能力ランク変化は `double_effect.mbt`。
 /// こんらん・メロメロ・あくびは `double_volatile.mbt`。
+/// 天候とフィールドは `double_board.mbt`。起点が先発にも控えにも無い入力は
+/// `board_live = 0` で、ダメージ・素早さ・状態・ターン終了の追加判定に入らない。
 /// 入れないもの: ばけのかわ、
 /// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
 /// てんのめぐみ（tokusei に無い）、接触特性、よびみず（シャリタツの特性。引きつけは未接続）、
-/// 天候、フィールド、最大 HP 反動、
+/// 最大 HP 反動、
 /// わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 /// キングシールドの攻撃低下、トーチカのどく、ゴーストダイブの溜めは入れない。
 /// L2 ディスクには書かない。
@@ -108,6 +110,11 @@ priv struct DoubleFieldHp {
   mut confusion : Int
   mut attract : Int
   mut used_item : Int
+  board_live : Int
+  mut weather : @model.Weather
+  mut weather_turns : Int
+  mut field : @model.Field
+  mut field_turns : Int
 }
 
 ///|
@@ -179,6 +186,7 @@ priv struct DoubleCachedHit {
 priv struct DoubleEvalCache {
   dmg : @hashmap.HashMap[DoubleMeanKey, DoubleCachedHit]
   cell : @hashmap.HashMap[String, Double]
+  board : @hashmap.HashMap[DoubleBoardKey, DoubleCachedHit]
 }
 
 ///|
@@ -190,7 +198,11 @@ priv enum DoubleStrike {
 
 ///|
 fn new_double_eval() -> DoubleEvalCache {
-  { dmg: @hashmap.HashMap([]), cell: @hashmap.HashMap([]) }
+  {
+    dmg: @hashmap.HashMap([]),
+    cell: @hashmap.HashMap([]),
+    board: @hashmap.HashMap([]),
+  }
 }
 
 ///|
@@ -239,6 +251,11 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     confusion: s.confusion,
     attract: s.attract,
     used_item: s.used_item,
+    board_live: s.board_live,
+    weather: s.weather,
+    weather_turns: s.weather_turns,
+    field: s.field,
+    field_turns: s.field_turns,
   }
 }
 
@@ -595,11 +612,16 @@ fn double_hit_parts(
   mv : @model.Move,
   stage : Int,
   atk_burn : Bool,
+  weather? : @model.Weather = @model.Weather::None,
+  field? : @model.Field = @model.Field::None,
 ) -> DoubleCachedHit {
   if mv.category == @model.Status || mv.power <= 0 {
     return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0 }
   }
-  let input = { ..build_input_with_ranks(atk, def, mv, stage, 0), is_double: true }
+  let input = {
+    ..build_input_with_ranks(atk, def, mv, stage, 0, weather~, field~),
+    is_double: true,
+  }
   let r = @damage.calc_damage(input)
   if r.is_immune {
     return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0 }
@@ -688,6 +710,26 @@ fn cached_secondary_p(
 }
 
 ///|
+/// `board_live = 0` のときは既存キャッシュだけを見る。
+fn parts_for(
+  cache : DoubleEvalCache,
+  state : DoubleFieldHp,
+  atk : Combatant,
+  def : Combatant,
+  mv : @model.Move,
+  stage : Int,
+  atk_burn : Bool,
+) -> DoubleCachedHit {
+  if state.board_live == 0 {
+    cached_hit(cache, atk, def, mv, stage, atk_burn)
+  } else {
+    board_cached_hit(
+      cache, atk, def, mv, stage, atk_burn, state.weather, state.field,
+    )
+  }
+}
+
+///|
 fn squad_mon(
   is_me : Bool,
   squad : Int,
@@ -770,7 +812,7 @@ fn strike_plan(
     origin,
     actor.chosen,
     field_of(s),
-    false,
+    s.board_live != 0 && s.field == @model.Field::Psychic,
     name=mv.name,
   )
   match resolved {
@@ -829,16 +871,12 @@ fn apply_hit(
   let burned = is_burned(status_at(s, origin))
   match double_guard_hit(s, actor, target, mv, atk.ability) {
     GuardThrough => {
-      let dmg = cached_move_mean(
-        cache, atk, def, boosted, stage=stage, atk_burn=burned,
-      )
+      let dmg = parts_for(cache, s, atk, def, boosted, stage, burned).dmg
       inflict(s, target, dmg)
     }
     GuardQuarter => {
       let dmg = @damage.round5(
-        cached_move_mean(
-          cache, atk, def, boosted, stage=stage, atk_burn=burned,
-        ),
+        parts_for(cache, s, atk, def, boosted, stage, burned).dmg,
         1024,
       )
       inflict(s, target, dmg)
@@ -926,6 +964,9 @@ fn land_and_continue(
     return next(state, dealt, landed)
   }
   let mv = atk.moves[actor.move_idx]
+  if board_blocks_priority(state, actor, target, my, opp) {
+    return next(state, dealt, landed)
+  }
   let before = hp_at(state, target)
   apply_hit(cache, state, actor, target, my, opp)
   match double_guard_hit(state, actor, target, mv, atk.ability) {
@@ -963,9 +1004,7 @@ fn land_and_continue(
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
   let burned = is_burned(status_at(state, origin))
   let secondary_p = if mv.power > 0 {
-    cached_secondary_p(
-      cache, atk, def, boosted, stage=stage, atk_burn=burned,
-    )
+    parts_for(cache, state, atk, def, boosted, stage, burned).status_p
   } else {
     1.0
   }
@@ -979,6 +1018,8 @@ fn land_and_continue(
     status_at(state, target),
     lost,
     secondary_p,
+    weather=state.weather,
+    field=state.field,
   )
   let finish_hit = fn(s : DoubleFieldHp) -> Double {
     if s.vol_live == 0 {
@@ -1098,7 +1139,9 @@ fn eval_actor_move(
   match move_of_actor(actor, my, opp) {
     Some(mv) =>
       if is_helping_hand(mv.name) {
-        mark_helping_hand(state, actor)
+        if !board_blocks_helping(state, actor, my, opp) {
+          mark_helping_hand(state, actor)
+        }
         return turn_after(
           cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
@@ -1146,6 +1189,11 @@ fn eval_actor_move(
         return eval_accurate_side(
           cache, state, actors, actor_idx, my, opp, finish, branch_secondary, mv,
           fn(s) { commit_court_change(s) },
+        )
+      } else if state.board_live != 0 && move_sets_board(mv) {
+        return eval_accurate_side(
+          cache, state, actors, actor_idx, my, opp, finish, branch_secondary, mv,
+          fn(s) { commit_board_move(s, mv) },
         )
       }
     None => ()
@@ -1532,6 +1580,11 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     confusion: 0,
     attract: 0,
     used_item: 0,
+    board_live: roster_board_live(my, opp),
+    weather: @model.Weather::None,
+    weather_turns: 0,
+    field: @model.Field::None,
+    field_turns: 0,
   }
   for i in 0..<4 {
     s.entered[i] = 1

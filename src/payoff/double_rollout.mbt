@@ -49,9 +49,10 @@
 /// 設置は `double_hazard.mbt`。
 /// ひるみと能力ランク変化は `double_effect.mbt`。抽選は `sample_hit`。
 /// こんらん・メロメロ・あくびは `double_volatile.mbt`。持続は 2..5 を一様に引く。
+/// 天候とフィールドは `double_board.mbt`。起点が無い入力は `eval_turn` と同じ経路。
 /// 入れないもの: よびみず（シャリタツの特性。引きつけは未接続）、
 /// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
-/// てんのめぐみ（tokusei に無い）、接触特性、天候、フィールド、
+/// てんのめぐみ（tokusei に無い）、接触特性、
 /// 最大 HP 反動、わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 
 ///|
@@ -247,13 +248,15 @@ fn slot_score(
   if max_hp <= 0 {
     return 0.0
   }
-  let dmg = cached_move_mean(
+  let dmg = parts_for(
     cache,
+    state,
     atk,
     def,
     mv,
-    stage=stage_for_move(mv, read_ranks(state, slot_index(actor))),
-  )
+    stage_for_move(mv, read_ranks(state, slot_index(actor))),
+    false,
+  ).dmg
   let ratio = dmg.to_double() / max_hp.to_double()
   if foe_of(actor, slot) {
     ratio
@@ -790,6 +793,9 @@ fn rollout_land(
     return (0, false)
   }
   let mv = atk.moves[actor.move_idx]
+  if board_blocks_priority(state, actor, target, my, opp) {
+    return (0, false)
+  }
   let before = hp_at(state, target)
   apply_hit(cache, state, actor, target, my, opp)
   match double_guard_hit(state, actor, target, mv, atk.ability) {
@@ -827,9 +833,7 @@ fn rollout_land(
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
   let burned = is_burned(status_at(state, origin))
   let secondary_p = if mv.power > 0 {
-    cached_secondary_p(
-      cache, atk, def, boosted, stage=stage, atk_burn=burned,
-    )
+    parts_for(cache, state, atk, def, boosted, stage, burned).status_p
   } else {
     1.0
   }
@@ -843,6 +847,8 @@ fn rollout_land(
     status_at(state, target),
     lost,
     secondary_p,
+    weather=state.weather,
+    field=state.field,
   )
   if p > 0.0 && (p >= 1.0 || sample_hit(rng, p)) {
     match mv.status_effect {
@@ -902,7 +908,9 @@ fn resolve_actor_sampled(
   match move_of_actor(actor, my, opp) {
     Some(mv) =>
       if is_helping_hand(mv.name) {
-        mark_helping_hand(state, actor)
+        if !board_blocks_helping(state, actor, my, opp) {
+          mark_helping_hand(state, actor)
+        }
         return
       } else if is_wide_guard(mv.name) {
         mark_wide_guard(state, live_slot(state, actor))
@@ -952,6 +960,9 @@ fn resolve_actor_sampled(
         return
       } else if state.hazard_live != 0 && mv.name == "コートチェンジ" {
         sample_accurate_side(state, rng, mv, fn(s) { commit_court_change(s) })
+        return
+      } else if state.board_live != 0 && move_sets_board(mv) {
+        sample_accurate_side(state, rng, mv, fn(s) { commit_board_move(s, mv) })
         return
       }
     None => ()

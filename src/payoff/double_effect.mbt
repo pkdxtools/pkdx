@@ -195,6 +195,12 @@ fn move_for_target(mv : @model.Move, target : Int) -> @model.Move {
 
 ///|
 fn effects_covered_by(keeper : @model.Move, dropped : @model.Move) -> Bool {
+  if dropped.confusion_chance > keeper.confusion_chance {
+    return false
+  }
+  if dropped.name == "メロメロ" && keeper.name != "メロメロ" {
+    return false
+  }
   if dropped.flinch_chance > keeper.flinch_chance {
     return false
   }
@@ -570,11 +576,21 @@ fn land_with_effects(
   lost : Int,
 ) -> Double {
   let go = fn(s : DoubleFieldHp) -> Double {
-    apply_struck_stats(s, actors[actor_idx], target, mv, atk, def, lost, my, opp)
-    branch_flinch(
-      cache, s, actors, actor_idx, pending, hit_idx, my, opp, finish,
-      branch_secondary, dealt, landed, target, mv, atk, def, lost,
-    )
+    let proceed = fn(t : DoubleFieldHp) -> Double {
+      apply_struck_stats(t, actors[actor_idx], target, mv, atk, def, lost, my, opp)
+      branch_flinch(
+        cache, t, actors, actor_idx, pending, hit_idx, my, opp, finish,
+        branch_secondary, dealt, landed, target, mv, atk, def, lost,
+      )
+    }
+    if s.vol_live == 0 {
+      proceed(s)
+    } else {
+      branch_double_volatiles(
+        s, actors, actor_idx, target, mv, atk, def, lost, my, opp,
+        branch_secondary, cache, proceed,
+      )
+    }
   }
   let actor = actors[actor_idx]
   let origin = live_slot(state, actor)
@@ -669,6 +685,11 @@ fn rollout_connected_effects(
       Some((k, _)) => set_status(state, target, @model.inflict_status(k))
       None => ()
     }
+  }
+  if state.vol_live != 0 {
+    sample_double_volatiles(
+      state, actor, target, mv, atk, def, lost, rng, my, opp, cache,
+    )
   }
   apply_struck_stats(state, actor, target, mv, atk, def, lost, my, opp)
   let fp = flinch_p_now(

@@ -9,9 +9,9 @@
 ///
 /// コードはメモキー用の整数。範囲は重ならない。
 /// 0 なし、1 まひ、2 やけど、3 どく、100+n もうどく (n=0..15)、
-/// 200+n ねむり (n=0..2)、300+n こおり (n=0..2)、400+n ねむる (n=0..2)。
-/// あくび（Drowsy）は 0 のまま。ねむるを 0 に潰すと回復だけが残り、
-/// 行動不能を払わずに評価される。
+/// 200+n ねむり (n=0..2)、300+n こおり (n=0..2)、400+n ねむる (n=0..2)、
+/// 500+n あくび (n=0..1)。ねむるとあくびは別コード。0 に潰すと行動不能や
+/// 予告を払わずに評価される。
 ///
 /// ダメージ技の追加効果は、シングルと同じ `1-(1-p)^hits` をヒット数 variant で
 /// 平均した 1 回のベルヌーイにする。ダメージ自体は従来どおり平均 1 整数。
@@ -29,7 +29,7 @@ fn encode_status(s : @model.StatusCondition) -> Int {
     @model.Sleep(n) => 200 + clamp_counter(n, 2)
     @model.Freeze(n) => 300 + clamp_counter(n, 2)
     @model.RestSleep(n) => 400 + clamp_counter(n, 2)
-    @model.Drowsy(_) => 0
+    @model.Drowsy(n) => 500 + clamp_counter(n, 1)
   }
 }
 
@@ -49,6 +49,8 @@ fn decode_status(n : Int) -> @model.StatusCondition {
     @model.Freeze(n - 300)
   } else if n >= 400 && n <= 402 {
     @model.RestSleep(n - 400)
+  } else if n >= 500 && n <= 501 {
+    @model.Drowsy(n - 500)
   } else {
     @model.None
   }
@@ -282,10 +284,6 @@ fn double_status_probability(
   if chance <= 0 {
     return 0.0
   }
-  // あくびは予告状態。ダブルでは付けない（encode してもメモに残らない）。
-  if kind == @model.DrowsyKind {
-    return 0.0
-  }
   let seen = defender_for_mold_breaker(atk, def)
   if @model.immune_to_status(kind, seen.pokemon.type1, seen.pokemon.type2) {
     return 0.0
@@ -364,6 +362,9 @@ fn apply_double_eot(
   my : Array[Combatant],
   opp : Array[Combatant],
 ) -> Unit {
+  if state.vol_live != 0 && state.confusion != 0 {
+    cure_double_confusion_berries(state, my, opp)
+  }
   let slots = [
     @doubles.MyLeft, @doubles.MyRight, @doubles.FoeLeft, @doubles.FoeRight,
   ]
@@ -381,9 +382,16 @@ fn apply_double_eot(
       healed,
       status_slip_max_hp(mon),
       status_at(state, slot),
+      ability=mon.ability,
+      weather=@model.Weather::None,
+      type1=mon.pokemon.type1,
+      type2=mon.pokemon.type2,
     )
     set_hp(state, slot, next_hp)
     set_status(state, slot, next_st)
+  }
+  if state.vol_live != 0 && state.attract != 0 {
+    scrub_stale_attract(state)
   }
 }
 

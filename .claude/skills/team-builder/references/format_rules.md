@@ -62,7 +62,7 @@
 ### Pokemon Champions 固有ルール
 
 - **レギュレーション制**: シーズンごとに使用可能ポケモンが変わる。現在は M-C（M-B の後継、M-B ⊆ M-C の純加算）
-- **M-C**: champions.db 収録の全エントリが使用可能（231 種・メガシンカ 82 形態を含む計 396 エントリ。M-B の 361 エントリから +35、削除なし）。正確なプールは DB が SSoT — `pkdx query "<名前>" --version champions` で在不在を確認する
+- **M-C**: champions.db 収録の全エントリが使用可能（254 種・メガシンカ 88 形態を含む計 428 エントリ。champout `55b49cd` / masterdata v1.3.0 で 396 から +32、削除なし）。正確なプールは DB が SSoT — `pkdx query "<名前>" --version champions` で在不在を確認する
 - **CLI**: `--version champions` で Champions 版データを使用。`--regulation M-C` を指定（`pkdx query --version champions` は champions.db に制限され、フォーマット外のポケモンは "not found" を返す）
 - **技・種族値**: Champions 独自の技性能・習得リストを使用（既存作品と異なる場合がある）
 - **メガシンカ**: Champions 新規メガを含む。チーム内1体のみ
@@ -93,4 +93,4 @@ CLI で `--version champions` 指定時、`--ev` オプションは SP として
 
 ### Champions M-C
 - M-C リスト外のポケモンは使用不可（`pkdx query "<名前>" --version champions` が "not found" を返すかで確認可能）
-- 伝説・幻は M-C リストに含まれない
+- ミュウツーなどの箱伝説と幻は M-C リストに含まれない。レジ系・ラティアス・ラティオス・ヒードラン・レジギガスなどは v1.3.0 で追加された。在不在は DB が SSoT

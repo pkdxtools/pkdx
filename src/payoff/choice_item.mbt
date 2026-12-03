@@ -5,10 +5,11 @@
 /// move, it becomes unable to use any other move but that one until it
 /// switches out of battle."
 ///
-/// 日本語名は `rom-txt/jpn/itemname.json` の「こだわりスカーフ」。同じ 166 件の
-/// itemname に こだわりハチマキ / こだわりメガネ / とつげきチョッキ は無い。
-/// 技固定も変化技の禁止も、この 3 つには入れない。ダメージ計算の既存の
-/// `* 3 / 2`（`src/damage/items.mbt`）は Champions 外の文字列として残す。
+/// 日本語名は `rom-txt/jpn/itemname.json` の「こだわりスカーフ」。
+/// champout `55b49cd` の itemname（178 件）には こだわりハチマキ /
+/// こだわりメガネ / とつげきチョッキ もある。技固定と変化技の禁止は
+/// スカーフだけに残し、この 3 つには入れない。ダメージ計算の既存の
+/// `* 3 / 2`（`src/damage/items.mbt`）は名前が一致すれば掛かる。
 ///
 /// 素早さ +50% の丸めは本文に無い。ダメージ計算の道具補正と同じ切り捨ての
 /// `staged * 3 / 2`（`floor(x * 1.5)`。Showdown の `chainModify(1.5)` =

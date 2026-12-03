@@ -40,8 +40,9 @@ const BIND_TURNS_LONG : Int = 5
 /// `wazainfo_syn` が「相手をバインド状態にする。」と書く技。
 /// `waza.json` の `available = 1` かつ本文があるものだけ。
 /// からではさむは `available = 0` で `buf_ref` も本文も無い。
-/// マグマストーム / サンダープリズンは `buf_ref` に 45 があるが
-/// `available = 0` で `WAZAINFO_SYN_463` / `819` の本文が無い。入れない。
+/// マグマストーム / サンダープリズンは champout `55b49cd` で `available = 1`、
+/// 本文は「相手をバインド状態にする。」（`WAZAINFO_SYN_463` / `_819`、`buf_ref` 45）。
+/// 効果の接続は別 PR。このリストには入れない。
 fn move_binds(name : String) -> Bool {
   name == "しめつける" ||
   name == "まきつく" ||

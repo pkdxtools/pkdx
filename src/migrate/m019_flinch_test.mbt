@@ -96,6 +96,7 @@ test "m019 flinch: representative moves get the Champions text chance; condition
     }
   }
   assert_true(m019_flinch_of(db, "かみつく") == Some(30))
+  assert_true(m019_flinch_of(db, "いわなだれ") == Some(20))
   assert_true(m019_flinch_of(db, "たきのぼり") == Some(20))
   assert_true(m019_flinch_of(db, "ゴッドバード") == Some(30))
   assert_true(m019_flinch_of(db, "いびき") == Some(30))

@@ -4,9 +4,9 @@
 /// ひるみ（`Move.flinch_chance`）はダメージ技の追加効果。先に動いた側の攻撃で、
 /// まだ動いていない対象にだけ効く。範囲は対象ごとに独立で、
 /// 連続技は `marginal_status_p`（`1-(1-p)^hits`）に潰す。
-/// champout `50e7233` の `WAZAINFO_SYN_157`（いわなだれ）は
-/// "Has a 30% chance of making targets flinch." /
-/// 「３０％の確率で相手をひるませる。」共有乱数とは書いていない。
+/// champout `55b49cd` の `WAZAINFO_SYN_157`（いわなだれ）は
+/// "Has a 20% chance of making targets flinch." /
+/// 「２０％の確率で相手をひるませる。」共有乱数とは書いていない。
 /// 状態異常の範囲と同じく、Showdown `hitStepMoveHitEffects` の対象ごと抽選に合わせる。
 /// ねこだましは `WAZAINFO_SYN_252`、はやてがえしは `WAZAINFO_SYN_918`、
 /// であいがしらは `WAZAINFO_SYN_660`。判定はシングルの

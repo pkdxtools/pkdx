@@ -316,7 +316,8 @@ pub fn ability_boosts_on_opp_drop(ability : String) -> Bool {
 /// - ひらいしん `TOKUSEIINFO_SYN_031`: draws in Electric moves and boosts
 ///   Sp. Atk by 1. Singles has no second target, so this is immunity plus the
 ///   boost. Redirection is not modeled.
-/// よびみず is not in Champions `tokusei.json`, so it is not given a boost.
+/// よびみず is on シャリタツ (champout `55b49cd`, `TOKUSEIINFO_SYN_114`:
+/// draw in Water moves, nullify, Sp. Atk +1). The boost and redirect stay unconnected.
 pub fn ability_absorb_boost(ability : String) -> (Int, Int)? {
   match ability {
     "そうしょく" => Some((0, 1))
@@ -376,7 +377,7 @@ pub fn absorb_healed_hp(
 /// (Showdown `onTryHit` returns null). ふゆう stays on the damaging-immunity
 /// path (`check_def_immunity` / `is_grounded`): Champions gives it no heal or
 /// boost, and the only available Ground status move is まきびし (foe side).
-/// よびみず is not a Champions ability, so it is not an absorb either.
+/// よびみず is a Champions ability on シャリタツ, but the absorb stays unconnected.
 fn ability_absorb_type(ability : String, move_type : String) -> Bool {
   match ability {
     "そうしょく" => move_type == "くさ"

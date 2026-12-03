@@ -48,7 +48,8 @@
 /// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
 /// 設置は `double_hazard.mbt`。
 /// ひるみと能力ランク変化は `double_effect.mbt`。抽選は `sample_hit`。
-/// 入れないもの: こんらん、メロメロ、よびみず（シャリタツの特性。引きつけは未接続）、
+/// こんらん・メロメロ・あくびは `double_volatile.mbt`。持続は 2..5 を一様に引く。
+/// 入れないもの: よびみず（シャリタツの特性。引きつけは未接続）、
 /// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
 /// てんのめぐみ（tokusei に無い）、接触特性、天候、フィールド、
 /// 最大 HP 反動、わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
@@ -843,12 +844,16 @@ fn rollout_land(
     lost,
     secondary_p,
   )
-  if p <= 0.0 || (p < 1.0 && !sample_hit(rng, p)) {
-    return (lost, true)
+  if p > 0.0 && (p >= 1.0 || sample_hit(rng, p)) {
+    match mv.status_effect {
+      Some((k, _)) => set_status(state, target, @model.inflict_status(k))
+      None => ()
+    }
   }
-  match mv.status_effect {
-    Some((k, _)) => set_status(state, target, @model.inflict_status(k))
-    None => ()
+  if state.vol_live != 0 {
+    sample_double_volatiles(
+      state, actor, target, mv, atk, def, lost, rng, my, opp, cache,
+    )
   }
   (lost, true)
 }
@@ -874,10 +879,16 @@ fn resolve_actor_sampled(
     Some(mv) => mc_move_thaws_user(mon, mv)
     None => false
   }
-  let attempt = sample_status_attempt(rng, status_at(state, origin), thaws)
-  set_status(state, origin, attempt.post_status)
-  if !attempt.acts {
-    return
+  if state.vol_live != 0 && volatile_pending(state, origin) {
+    if !sample_while_volatile(state, actor, rng, my, opp) {
+      return
+    }
+  } else {
+    let attempt = sample_status_attempt(rng, status_at(state, origin), thaws)
+    set_status(state, origin, attempt.post_status)
+    if !attempt.acts {
+      return
+    }
   }
   if state.effect_live != 0 || state.fresh_live != 0 {
     match move_of_actor(actor, my, opp) {

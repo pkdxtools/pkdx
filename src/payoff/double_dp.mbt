@@ -45,7 +45,8 @@
 /// 設置は `double_hazard.mbt`。層はメモキーに入れる。
 /// ひるみと能力ランク変化は `double_effect.mbt`。fresh はメモキーに入れる。
 /// ひるみそのものはターン内だけで、キーに入れない。
-/// 入れないもの: こんらん、メロメロ、よびみず（シャリタツの特性。引きつけは未接続）、
+/// こんらん・メロメロ・あくびは `double_volatile.mbt`。カウンタはメモキーに入れる。
+/// 入れないもの: よびみず（シャリタツの特性。引きつけは未接続）、
 /// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
 /// てんのめぐみ（tokusei に無い）、接触特性、天候、フィールド、
 /// 最大 HP 反動、わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
@@ -95,6 +96,9 @@ priv struct DoubleDpKey {
   go : Int
   hz : Int
   fr : Int
+  cf : Int
+  at : Int
+  iu : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -168,6 +172,9 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     go: pack_mega_bits(s.opp_mega),
     hz: pack_hazard_layers(s),
     fr: s.fresh,
+    cf: s.confusion,
+    at: s.attract,
+    iu: s.used_item,
     turns,
   }
 }
@@ -205,11 +212,16 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     effect_live: s.effect_live,
     fresh: s.fresh,
     fresh_live: s.fresh_live,
+    vol_live: s.vol_live,
+    confusion: s.confusion,
+    attract: s.attract,
+    used_item: s.used_item,
   }
   let n = if pos.length() < 4 { pos.length() } else { 4 }
   for i in 0..<n {
     if at_or0(s.pos, i) != at_or0(pos, i) {
       reset_status_on_switch_out(next, i, at_or0(s.pos, i))
+      clear_volatile_on_leave(next, i, at_or0(s.pos, i))
       zero_slot_ranks(next, i)
       if i < next.entered.length() {
         next.entered[i] = 1
@@ -505,7 +517,9 @@ fn prune_slot_actions(
               is_pure_status_infliction(mv) ||
               is_self_heal_status(mv) ||
               mv.stat_effects.length() > 0 ||
-              mv.flinch_chance > 0
+              mv.flinch_chance > 0 ||
+              mv.confusion_chance > 0 ||
+              mv.name == "メロメロ"
             let blank = !is_keep &&
               (mv.category == @model.Status ||
                 (foe_only_code(code) &&

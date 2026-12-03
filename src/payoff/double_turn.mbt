@@ -51,7 +51,8 @@
 /// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
 /// 設置の設置・積層・登場時の発動は `double_hazard.mbt`。
 /// ひるみと能力ランク変化は `double_effect.mbt`。
-/// 入れないもの: こんらん、メロメロ、ばけのかわ、
+/// こんらん・メロメロ・あくびは `double_volatile.mbt`。
+/// 入れないもの: ばけのかわ、
 /// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
 /// てんのめぐみ（tokusei に無い）、接触特性、よびみず（シャリタツの特性。引きつけは未接続）、
 /// 天候、フィールド、最大 HP 反動、
@@ -103,6 +104,10 @@ priv struct DoubleFieldHp {
   effect_live : Int
   mut fresh : Int
   fresh_live : Int
+  vol_live : Int
+  mut confusion : Int
+  mut attract : Int
+  mut used_item : Int
 }
 
 ///|
@@ -167,6 +172,7 @@ priv struct DoubleCachedHit {
   dmg : Int
   status_p : Double
   flinch_p : Double
+  confusion_p : Double
 }
 
 ///|
@@ -229,6 +235,10 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     effect_live: s.effect_live,
     fresh: s.fresh,
     fresh_live: s.fresh_live,
+    vol_live: s.vol_live,
+    confusion: s.confusion,
+    attract: s.attract,
+    used_item: s.used_item,
   }
 }
 
@@ -587,12 +597,12 @@ fn double_hit_parts(
   atk_burn : Bool,
 ) -> DoubleCachedHit {
   if mv.category == @model.Status || mv.power <= 0 {
-    return { dmg: 0, status_p: 0.0, flinch_p: 0.0 }
+    return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0 }
   }
   let input = { ..build_input_with_ranks(atk, def, mv, stage, 0), is_double: true }
   let r = @damage.calc_damage(input)
   if r.is_immune {
-    return { dmg: 0, status_p: 0.0, flinch_p: 0.0 }
+    return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0 }
   }
   let mean = weighted_mean_floor(outcomes_from_calc_result(r, mv.category, false))
   let chance = match mv.status_effect {
@@ -604,10 +614,16 @@ fn double_hit_parts(
   } else {
     marginal_status_p(r, mv.flinch_chance)
   }
+  let confusion_p = if mv.confusion_chance <= 0 {
+    0.0
+  } else {
+    marginal_status_p(r, mv.confusion_chance)
+  }
   {
     dmg: apply_burn_to_mean(mean, mv.category, atk_burn),
     status_p: marginal_status_p(r, chance),
     flinch_p,
+    confusion_p,
   }
 }
 
@@ -964,23 +980,33 @@ fn land_and_continue(
     lost,
     secondary_p,
   )
+  let finish_hit = fn(s : DoubleFieldHp) -> Double {
+    if s.vol_live == 0 {
+      next(s, dealt2, true)
+    } else {
+      branch_double_volatiles(
+        s, actors, actor_idx, target, mv, atk, def, lost, my, opp,
+        branch_secondary, cache, fn(t) { next(t, dealt2, true) },
+      )
+    }
+  }
   if p <= 0.0 {
-    return next(state, dealt2, true)
+    return finish_hit(state)
   }
   let kind = match mv.status_effect {
-    None => return next(state, dealt2, true)
+    None => return finish_hit(state)
     Some((k, _)) => k
   }
   if p >= 1.0 {
     set_status(state, target, @model.inflict_status(kind))
-    return next(state, dealt2, true)
+    return finish_hit(state)
   }
   if mv.power > 0 && !branch_secondary {
-    return next(state, dealt2, true)
+    return finish_hit(state)
   }
   let yes = copy_field(state)
   set_status(yes, target, @model.inflict_status(kind))
-  p * next(yes, dealt2, true) + (1.0 - p) * next(state, dealt2, true)
+  p * finish_hit(yes) + (1.0 - p) * finish_hit(state)
 }
 
 ///|
@@ -1218,6 +1244,11 @@ fn eval_turn(
   }
   if state.effect_live != 0 && flag_at(state.flinched, slot_index(origin)) == 1 {
     return stop_for_flinch(
+      cache, state, actors, actor_idx, my, opp, finish, branch_secondary,
+    )
+  }
+  if state.vol_live != 0 && volatile_pending(state, origin) {
+    return eval_while_volatile(
       cache, state, actors, actor_idx, my, opp, finish, branch_secondary,
     )
   }
@@ -1497,6 +1528,10 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     effect_live,
     fresh: if fresh_live != 0 { 15 } else { 0 },
     fresh_live,
+    vol_live: roster_volatile_live(my, opp),
+    confusion: 0,
+    attract: 0,
+    used_item: 0,
   }
   for i in 0..<4 {
     s.entered[i] = 1

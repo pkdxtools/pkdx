@@ -41,6 +41,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Checkout champout
+        # The v1.3.0 adapter test reads this pin. A gitlink-only bump is
+        # otherwise invisible to `moon test`.
+        run: git submodule update --init champout
+
       - name: Restore MoonBit toolchain cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

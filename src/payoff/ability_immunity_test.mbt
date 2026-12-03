@@ -535,7 +535,7 @@ test "ability_absorbs_move: 吸収特性は自分のタイプだけを吸収す�
   @debug.assert_eq(@payoff.ability_absorbs_move("かんそうはだ", "かえんほうしゃ", "ほのお"), false)
   @debug.assert_eq(@payoff.ability_absorbs_move("もらいび", "おにび", "ほのお"), true)
   @debug.assert_eq(@payoff.ability_absorbs_move("もらいび", "１０まんボルト", "でんき"), false)
-  // ふゆう はダメージ無効の既存経路。よびみず は Champions の tokusei に無い。
+  // ふゆう はダメージ無効の既存経路。よびみず はシャリタツの特性だが吸収は未接続。
   @debug.assert_eq(@payoff.ability_absorbs_move("ふゆう", "じしん", "じめん"), false)
   @debug.assert_eq(@payoff.ability_absorbs_move("よびみず", "なみのり", "みず"), false)
 }

@@ -2,7 +2,7 @@
   { "name": "かみつく", "flinch_chance": 30 },
   { "name": "たきのぼり", "flinch_chance": 20 },
   { "name": "ゴッドバード", "flinch_chance": 30 },
-  { "name": "いわなだれ", "flinch_chance": 30 },
+  { "name": "いわなだれ", "flinch_chance": 20 },
   { "name": "いびき", "flinch_chance": 30 },
   { "name": "じんつうりき", "flinch_chance": 10 },
   { "name": "あくのはどう", "flinch_chance": 20 },

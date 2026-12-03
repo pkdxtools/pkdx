@@ -31,6 +31,7 @@ test "bind move list matches wazainfo and skips moves without that text" {
   }
   assert_true(!move_binds("たいあたり"))
   assert_true(!move_binds("からではさむ"))
+  // 55b49cd で available = 1 かつ本文はバインド。効果の接続は別 PR。
   assert_true(!move_binds("マグマストーム"))
   assert_true(!move_binds("サンダープリズン"))
   assert_true(!move_binds("こうそくスピン"))

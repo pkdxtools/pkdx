@@ -138,21 +138,44 @@ fn write_user_healing(
   }
   let hps = [hp_at(state, slot)]
   let sts = [status_at(state, slot)]
-  apply_healing(
-    mv,
-    0,
-    hps,
-    mon.pokemon.hp,
-    @model.Weather::None,
-    sts,
-    mon.ability,
-    dmg,
-    defender_ability,
-    field=@model.Field::None,
-    attacker_grounded=true,
-    attacker_type1=mon.pokemon.type1,
-    attacker_type2=mon.pokemon.type2,
-  )
+  if state.board_live == 0 {
+    apply_healing(
+      mv,
+      0,
+      hps,
+      mon.pokemon.hp,
+      @model.Weather::None,
+      sts,
+      mon.ability,
+      dmg,
+      defender_ability,
+      field=@model.Field::None,
+      attacker_grounded=true,
+      attacker_type1=mon.pokemon.type1,
+      attacker_type2=mon.pokemon.type2,
+    )
+  } else {
+    apply_healing(
+      mv,
+      0,
+      hps,
+      mon.pokemon.hp,
+      state.weather,
+      sts,
+      mon.ability,
+      dmg,
+      defender_ability,
+      field=state.field,
+      attacker_grounded=@damage.is_grounded(
+        type1=mon.pokemon.type1,
+        type2=mon.pokemon.type2,
+        ability=mon.ability,
+        item=mon.item,
+      ),
+      attacker_type1=mon.pokemon.type1,
+      attacker_type2=mon.pokemon.type2,
+    )
+  }
   set_hp(state, slot, hps[0])
   set_status(state, slot, sts[0])
 }

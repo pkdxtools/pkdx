@@ -128,7 +128,12 @@ fn double_speed_now(
   slot : @doubles.DoubleSlot,
   mon : Combatant,
 ) -> Int {
-  let base = double_actor_speed_at(mon, spe_rank_at(state, slot))
+  let raw = double_actor_speed_at(mon, spe_rank_at(state, slot))
+  let base = if state.board_live == 0 {
+    raw
+  } else {
+    board_speed(mon.ability, state.weather, raw)
+  }
   if is_paralyzed(status_at(state, slot)) {
     base / 2
   } else {
@@ -272,6 +277,8 @@ fn double_status_probability(
   current : @model.StatusCondition,
   hp_lost : Int,
   secondary_p : Double,
+  weather? : @model.Weather = @model.Weather::None,
+  field? : @model.Field = @model.Field::None,
 ) -> Double {
   if current != @model.None {
     return 0.0
@@ -291,7 +298,7 @@ fn double_status_probability(
   if ability_blocks_status(
     seen.ability,
     kind,
-    weather=@model.Weather::None,
+    weather~,
     type1=seen.pokemon.type1,
     type2=seen.pokemon.type2,
     self_inflicted=self_inflicted,
@@ -307,25 +314,25 @@ fn double_status_probability(
   ) {
     return 0.0
   }
-  // ダブルはフィールドを持たない。`Field::None` は何も止めない。
-  if field_blocks_status(@model.Field::None, kind) {
+  if field != @model.Field::None &&
+    field_blocks_status(field, kind) &&
+    @damage.is_grounded(
+      type1=seen.pokemon.type1,
+      type2=seen.pokemon.type2,
+      ability=seen.ability,
+      item=seen.item,
+    ) {
+    return 0.0
+  }
+  if kind == @model.FreezeKind && weather == @model.Weather::Sun {
     return 0.0
   }
   if mv.power <= 0 {
-    let move_type = @damage.resolve_effective_move_type(
-      mv,
-      @model.Weather::None,
-      atk.ability,
-    )
+    let move_type = @damage.resolve_effective_move_type(mv, weather, atk.ability)
     if ability_absorbs_move(seen.ability, mv.name, move_type) {
       return 0.0
     }
-    if status_move_fails_on_foe(
-      atk,
-      mv,
-      seen,
-      @model.Weather::None,
-    ) {
+    if status_move_fails_on_foe(atk, mv, seen, weather, field~) {
       return 0.0
     }
     if chance >= 100 {
@@ -365,6 +372,10 @@ fn apply_double_eot(
   if state.vol_live != 0 && state.confusion != 0 {
     cure_double_confusion_berries(state, my, opp)
   }
+  let board = state.board_live != 0
+  if board {
+    apply_board_residuals(state, my, opp)
+  }
   let slots = [
     @doubles.MyLeft, @doubles.MyRight, @doubles.FoeLeft, @doubles.FoeRight,
   ]
@@ -377,7 +388,16 @@ fn apply_double_eot(
     // たべのこしはシングルと同じく slip の前。分母は盤面の `pokemon.hp`
     // （slip と同じプール）。シングルの EOT が渡す実数値最大 HP とは
     // 盤面の単位が違うだけで、割合 max/16 は `eot_leftovers_heal` のまま。
-    let healed = eot_leftovers_heal(hp, mon.pokemon.hp, mon.item)
+    let healed0 = eot_leftovers_heal(hp, mon.pokemon.hp, mon.item)
+    let healed = if board && state.field == @model.Field::Grassy {
+      let hps = [healed0]
+      apply_grassy_heal_active(
+        0, hps, [mon], [false], mon.pokemon.hp, state.field,
+      )
+      hps[0]
+    } else {
+      healed0
+    }
     let (next_hp, next_st) = eot_slip_active(
       healed,
       status_slip_max_hp(mon),
@@ -392,6 +412,9 @@ fn apply_double_eot(
   }
   if state.vol_live != 0 && state.attract != 0 {
     scrub_stale_attract(state)
+  }
+  if board {
+    tick_board(state)
   }
 }
 

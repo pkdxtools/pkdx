@@ -213,10 +213,20 @@ fn poison_from_killer_spin(
   if @model.immune_to_status(kind, t1, t2) {
     return
   }
+  if state.field != @model.Field::None &&
+    field_blocks_status(state.field, kind) &&
+    @damage.is_grounded(
+      type1=t1,
+      type2=t2,
+      ability=eff.ability,
+      item=eff.item,
+    ) {
+    return
+  }
   if ability_blocks_status(
     eff.ability,
     kind,
-    weather=@model.Weather::None,
+    weather=state.weather,
     type1=t1,
     type2=t2,
   ) {

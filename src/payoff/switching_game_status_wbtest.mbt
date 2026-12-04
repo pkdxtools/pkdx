@@ -21,6 +21,8 @@ fn mk_move(
   self_ko? : Bool = false,
   recharge? : Bool = false,
   healing? : @model.HealingEffect? = None,
+  weather_set? : @model.Weather? = None,
+  field_set? : @model.Field? = None,
 ) -> @model.Move {
   {
     name,
@@ -38,8 +40,8 @@ fn mk_move(
     self_ko,
     recharge,
     healing,
-    weather_set: None,
-    field_set: None,
+    weather_set,
+    field_set,
     flinch_chance: 0,
     confusion_chance: 0,
   }

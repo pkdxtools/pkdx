@@ -1205,6 +1205,7 @@ fn apply_damage_variants_fanout(
   attacker_team~ : Array[Combatant],
   defender_team~ : Array[Combatant],
   pre_dmg_defender_hp~ : Int,
+  extra_live? : Int = 0,
 ) -> Array[(Double, SwitchingGameState)] {
   // Phase 2-E (#91): outcomes are resolved by the caller via
   // `damage_variants_cached` so that the engine's variant table is
@@ -1395,7 +1396,7 @@ fn apply_damage_variants_fanout(
     } else {
       state_v
     }
-    let sub = compose_fanouts(state_thawed, [
+    let sub0 = compose_fanouts(state_thawed, [
       fn(s) {
         apply_item_pre_damage_proc_fanout(
           s,
@@ -1509,6 +1510,29 @@ fn apply_damage_variants_fanout(
         maybe_apply_bind_fanout(s, target_is_me, target_slot, attacker_move)
       },
     ])
+    let sub = if extra_live == 0 {
+      sub0
+    } else {
+      let extra : Array[(Double, SwitchingGameState)] = []
+      for leaf in sub0 {
+        let (p0, s0) = leaf
+        let more = maybe_apply_v130_fanout(
+          s0,
+          attacker_is_me,
+          attacker_slot,
+          target_slot,
+          attacker_team,
+          defender_team,
+          attacker_move,
+          dmg_for_effects,
+        )
+        for leaf2 in more {
+          let (p1, s1) = leaf2
+          extra.push((p0 * p1, s1))
+        }
+      }
+      extra
+    }
     for j = 0; j < sub.length(); j = j + 1 {
       let (p, s) = sub[j]
       leaves.push((outcome.probability * p, s))

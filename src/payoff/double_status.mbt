@@ -410,6 +410,7 @@ fn apply_double_eot(
     set_hp(state, slot, next_hp)
     set_status(state, slot, next_st)
   }
+  tick_double_binds(state, my, opp)
   if state.vol_live != 0 && state.attract != 0 {
     scrub_stale_attract(state)
   }

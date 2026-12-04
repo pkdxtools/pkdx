@@ -50,8 +50,10 @@
 /// ひるみと能力ランク変化は `double_effect.mbt`。抽選は `sample_hit`。
 /// こんらん・メロメロ・あくびは `double_volatile.mbt`。持続は 2..5 を一様に引く。
 /// 天候とフィールドは `double_board.mbt`。起点が無い入力は `eval_turn` と同じ経路。
+/// バインド・HP 比例威力・ラスターパージ / ミストボール・テクスチャーは
+/// 対応フラグが 0 のとき抽選にも名前比較にも入らない。
 /// 入れないもの: よびみず（シャリタツの特性。引きつけは未接続）、
-/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
+/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い。上の 2 技以外）、
 /// てんのめぐみ（tokusei に無い）、接触特性、
 /// 最大 HP 反動、わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 
@@ -248,12 +250,19 @@ fn slot_score(
   if max_hp <= 0 {
     return 0.0
   }
+  let mv_hit = if state.hp_live == 0 && state.stat_live == 0 {
+    mv
+  } else {
+    payoff_scaled_move(
+      mv, atk, def, hp_at(state, actor), hp_at(state, slot), state.hp_live, state.stat_live,
+    )
+  }
   let dmg = parts_for(
     cache,
     state,
     atk,
     def,
-    mv,
+    mv_hit,
     stage_for_move(mv, read_ranks(state, slot_index(actor))),
     false,
   ).dmg
@@ -415,8 +424,12 @@ fn pick_slot_action(
 ) -> (@doubles.DoubleAction?, Bool) {
   let mine = targets_of(all_targets, squad)
   let can_mega = allow_mega && slot_mega_available(state, slot, my, opp)
-  let actions = legal_slot_actions(
-    mon, mine, slot, field_of(state), bench, can_mega~,
+  let actions = without_bound_switch(
+    state,
+    slot,
+    legal_slot_actions(mon, mine, slot, field_of(state), bench, can_mega~),
+    my,
+    opp,
   )
   let n = actions.length()
   if n == 0 {
@@ -861,6 +874,7 @@ fn rollout_land(
       state, actor, target, mv, atk, def, lost, rng, my, opp, cache,
     )
   }
+  sample_bind_stat(state, actor, target, mv, atk, def, lost, rng, my, opp)
   (lost, true)
 }
 
@@ -960,6 +974,9 @@ fn resolve_actor_sampled(
         return
       } else if state.hazard_live != 0 && mv.name == "コートチェンジ" {
         sample_accurate_side(state, rng, mv, fn(s) { commit_court_change(s) })
+        return
+      } else if state.type_live != 0 && mv.name == "テクスチャー" {
+        apply_double_conversion(state, actor, my, opp)
         return
       } else if state.board_live != 0 && move_sets_board(mv) {
         sample_accurate_side(state, rng, mv, fn(s) { commit_board_move(s, mv) })

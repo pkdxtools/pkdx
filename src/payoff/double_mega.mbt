@@ -131,7 +131,17 @@ fn battle_mon(
   opp : Array[Combatant],
 ) -> Combatant {
   let base = squad_mon(is_me, squad, my, opp)
-  let eff = effective_combatant(base, mega_bit(state, is_me, squad) != 0)
+  let eff0 = effective_combatant(base, mega_bit(state, is_me, squad) != 0)
+  let eff = if state.type_live == 0 {
+    eff0
+  } else {
+    let idx = field_slot_of(state, is_me, squad)
+    if idx < 0 {
+      eff0
+    } else {
+      mon_with_type_lock(eff0, quint_at(state.type_lock, idx))
+    }
+  }
   if state.herb_live == 0 || state.used_item == 0 || squad < 0 {
     return eff
   }

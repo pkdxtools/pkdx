@@ -24,16 +24,13 @@ fn bnd_pair() -> (Array[Combatant], Array[Combatant]) {
 test "bind move list matches wazainfo and skips moves without that text" {
   let names = [
     "しめつける", "まきつく", "ほのおのうず", "うずしお", "すなじごく", "まとわりつく",
-    "トラバサミ",
+    "トラバサミ", "マグマストーム", "サンダープリズン",
   ]
   for name in names {
     assert_true(move_binds(name))
   }
   assert_true(!move_binds("たいあたり"))
   assert_true(!move_binds("からではさむ"))
-  // 55b49cd で available = 1 かつ本文はバインド。効果の接続は別 PR。
-  assert_true(!move_binds("マグマストーム"))
-  assert_true(!move_binds("サンダープリズン"))
   assert_true(!move_binds("こうそくスピン"))
 }
 

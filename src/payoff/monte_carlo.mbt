@@ -54,6 +54,9 @@ pub fn pick_best_move(
   def_reflect? : Int = 0,
   def_light? : Int = 0,
   def_aurora? : Int = 0,
+  def_hp? : Int = -1,
+  hp_live? : Int = 0,
+  extra_live? : Int = 0,
 ) -> Int? {
   // Stage 7 (Protean / Libero MC parity): greedy 選択も `best_expected_damage` /
   // `team_perform_attack` と同じ Protean override を見る。ロック中の Protean 個体は
@@ -111,11 +114,16 @@ pub fn pick_best_move(
     let hit_wall = screen_wall(
       def_reflect, def_light, def_aurora, mv.category, atk.ability, mv.name,
     )
+    let mv_calc = if hp_live == 0 && extra_live == 0 {
+      mv
+    } else {
+      payoff_scaled_move(mv, atk_for_calc, dfn_eff, atk_hp, def_hp, hp_live, extra_live)
+    }
     let r = @damage.calc_damage(
       build_input_with_ranks(
         atk_for_calc,
         dfn_eff,
-        mv,
+        mv_calc,
         ar,
         dr,
         weather~,

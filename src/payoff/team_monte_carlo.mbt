@@ -34,6 +34,9 @@ fn best_expected_damage(
   atk_hp? : Int = 0,
   atk_max_hp? : Int = 0,
   atk_flash_fire? : Bool = false,
+  def_hp? : Int = -1,
+  hp_live? : Int = 0,
+  extra_live? : Int = 0,
   only_move? : Int = -1,
   def_reflect? : Int = 0,
   def_light? : Int = 0,
@@ -96,11 +99,16 @@ fn best_expected_damage(
     let hit_wall = screen_wall(
       def_reflect, def_light, def_aurora, mv.category, atk.ability, mv.name,
     )
+    let mv_calc = if hp_live == 0 && extra_live == 0 {
+      mv
+    } else {
+      payoff_scaled_move(mv, atk_for_calc, dfn_eff, atk_hp, def_hp, hp_live, extra_live)
+    }
     let r = @damage.calc_damage(
       build_input_with_ranks(
         atk_for_calc,
         dfn_eff,
-        mv,
+        mv_calc,
         ar,
         dr,
         weather~,
@@ -201,6 +209,9 @@ fn mc_mega_damage(
   def_reflect : Int,
   def_light : Int,
   def_aurora : Int,
+  def_hp? : Int = -1,
+  hp_live? : Int = 0,
+  extra_live? : Int = 0,
 ) -> (Double, Int) {
   let view = mc_flatten_mega(atk)
   let intact = disguise_intact_mc(
@@ -226,6 +237,9 @@ fn mc_mega_damage(
     def_reflect~,
     def_light~,
     def_aurora~,
+    def_hp~,
+    hp_live~,
+    extra_live~,
   )
   if only_move >= 0 {
     return (dmg, only_move)
@@ -247,6 +261,9 @@ fn mc_mega_damage(
       def_reflect~,
       def_light~,
       def_aurora~,
+      def_hp~,
+      hp_live~,
+      extra_live~,
     ) {
     Some(i) => i
     None => 0
@@ -279,6 +296,9 @@ fn mc_prefer_mega(
   def_reflect : Int,
   def_light : Int,
   def_aurora : Int,
+  def_hp? : Int = -1,
+  hp_live? : Int = 0,
+  extra_live? : Int = 0,
 ) -> (Double, Int) {
   if !legal {
     return (stay_value, -1)
@@ -301,6 +321,9 @@ fn mc_prefer_mega(
     def_reflect,
     def_light,
     def_aurora,
+    def_hp~,
+    hp_live~,
+    extra_live~,
   )
   let mega_value = raw / opp_hp_denom
   if mega_value > stay_value {
@@ -380,7 +403,15 @@ fn greedy_team_action(
   def_light? : Int = 0,
   def_aurora? : Int = 0,
   mega_used? : Bool = false,
+  hp_live? : Int = 0,
+  extra_live? : Int = 0,
+  foe_hps? : Array[Int] = [],
 ) -> TeamAction? {
+  let foe_cur = if opp_active >= 0 && opp_active < foe_hps.length() {
+    foe_hps[opp_active]
+  } else {
+    -1
+  }
   // Stage 7 (Protean / Libero MC parity): per-slot ロックを greedy 評価に
   // 渡すための helper。slot が範囲外 / 配列未指定 (テスト用 default [] ) のとき
   // "" を返す (= override 無し)。
@@ -437,6 +468,9 @@ fn greedy_team_action(
         def_reflect~,
         def_light~,
         def_aurora~,
+        def_hp=foe_cur,
+        hp_live~,
+        extra_live~,
       )
       if score > best_score {
         best_score = score
@@ -468,6 +502,9 @@ fn greedy_team_action(
         def_reflect,
         def_light,
         def_aurora,
+        def_hp=foe_cur,
+        hp_live~,
+        extra_live~,
       )
       let base_raw = best_expected_damage(
         my_team[active],
@@ -486,6 +523,9 @@ fn greedy_team_action(
         def_reflect~,
         def_light~,
         def_aurora~,
+        def_hp=foe_cur,
+        hp_live~,
+        extra_live~,
       )
       if mega_raw > base_raw {
         return Some(TmMega(two_turn_lock))
@@ -572,6 +612,9 @@ fn greedy_team_action(
         def_reflect~,
         def_light~,
         def_aurora~,
+        def_hp=foe_cur,
+        hp_live~,
+        extra_live~,
       )
     } else {
       0.0
@@ -600,6 +643,9 @@ fn greedy_team_action(
           def_reflect~,
           def_light~,
           def_aurora~,
+          def_hp=foe_cur,
+          hp_live~,
+          extra_live~,
         ) /
         opp_hp_denom
       if v > best_switch_value {
@@ -628,6 +674,9 @@ fn greedy_team_action(
       def_reflect,
       def_light,
       def_aurora,
+      def_hp=foe_cur,
+      hp_live~,
+      extra_live~,
     )
     if best_switch >= 0 && best_switch_value > active_value + SWITCH_HYSTERESIS {
       return Some(TmSwitch(best_switch))
@@ -717,6 +766,9 @@ fn greedy_team_action(
       def_reflect~,
       def_light~,
       def_aurora~,
+      def_hp=foe_cur,
+      hp_live~,
+      extra_live~,
     ) /
     opp_hp_denom
   let mut best_switch = -1
@@ -742,6 +794,9 @@ fn greedy_team_action(
         def_reflect~,
         def_light~,
         def_aurora~,
+        def_hp=foe_cur,
+        hp_live~,
+        extra_live~,
       ) /
       opp_hp_denom
     if v > best_switch_value {
@@ -770,6 +825,9 @@ fn greedy_team_action(
     def_reflect,
     def_light,
     def_aurora,
+    def_hp=foe_cur,
+    hp_live~,
+    extra_live~,
   )
   if best_switch >= 0 && best_switch_value > active_value + SWITCH_HYSTERESIS {
     return Some(TmSwitch(best_switch))
@@ -799,6 +857,9 @@ fn greedy_team_action(
       def_reflect~,
       def_light~,
       def_aurora~,
+      def_hp=foe_cur,
+      hp_live~,
+      extra_live~,
     ) {
     Some(i) => Some(TmUseMove(i))
     None => Some(TmUseMove(0))
@@ -874,6 +935,9 @@ fn team_apply_post_hit(
   herb_live? : Int = 0,
   attacker_consumed? : Array[Bool] = [],
   defender_consumed? : Array[Bool] = [],
+  extra_live? : Int = 0,
+  rng? : @random.Rand? = None,
+  attacker_locked? : Array[String] = [],
 ) -> Unit {
   let before_atk = stage_snapshot(herb_live, attacker_ranks)
   let before_def = stage_snapshot(herb_live, defender_ranks)
@@ -961,6 +1025,26 @@ fn team_apply_post_hit(
     defender_type1=defender_mon.type1,
     defender_type2=defender_mon.type2,
   )
+  if extra_live != 0 {
+    apply_mc_v130(
+      attacker_team,
+      attacker_active,
+      attacker_ranks,
+      attacker_hps,
+      attacker_locked,
+      defender_team,
+      defender_active,
+      defender_ranks,
+      defender_hps,
+      defender_consumed,
+      mv,
+      attacker_ability,
+      defender_ability,
+      opp_alive,
+      herb_live,
+      rng,
+    )
+  }
   if mv.recoil_num > 0 && dmg > 0 {
     let raw = dmg * mv.recoil_num / mv.recoil_den
     let recoil = if raw < 1 { 1 } else { raw }
@@ -1257,6 +1341,9 @@ fn team_perform_attack(
   attacker_is_own? : Bool = true,
   screen_io? : Array[Int] = [],
   hazard_io? : Array[Int] = [],
+  attacker_hp? : Int = -1,
+  hp_live? : Int = 0,
+  extra_live? : Int = 0,
 ) -> (Int, Int, Bool, Bool) {
   // まもる自体。バッファを渡したときだけ stall を進める。渡さない既存呼び出しは従来の return。
   if protect_io.length() >= 2 && is_protect_move(mv.name) {
@@ -1398,11 +1485,18 @@ fn team_perform_attack(
   let atk_for_calc = attacker_for_flash_fire(
     attacker_eff, mv, weather, atk_flash_fire,
   )
+  let mv_calc = if hp_live == 0 && extra_live == 0 {
+    mv
+  } else {
+    payoff_scaled_move(
+      mv, atk_for_calc, defender_eff, attacker_hp, defender_hp, hp_live, extra_live,
+    )
+  }
   let r = @damage.calc_damage(
     build_input_with_ranks(
       atk_for_calc,
       defender_eff,
-      mv,
+      mv_calc,
       atk_rank,
       def_rank,
       weather~,
@@ -2130,6 +2224,9 @@ pub fn team_rollout(
   let own_ranks = [0, 0, 0, 0, 0]
   let opp_ranks = [0, 0, 0, 0, 0]
   let herb_live = roster_stat_herb_live(own_in, opp_in)
+  let v130 = roster_v130_flags(own_in, opp_in)
+  let hp_live = v130.hp
+  let extra_live = v130.extra
   let own_status : Array[@model.StatusCondition] = Array::make(
     own.length(),
     @model.None,
@@ -2313,6 +2410,9 @@ pub fn team_rollout(
       def_light=screen_buf[4],
       def_aurora=screen_buf[5],
       mega_used=own_mega_used,
+      hp_live~,
+      extra_live~,
+      foe_hps=opp_hps,
     )
     let a_opp = greedy_team_action(
       opp_active,
@@ -2351,6 +2451,9 @@ pub fn team_rollout(
       def_light=screen_buf[1],
       def_aurora=screen_buf[2],
       mega_used=opp_mega_used,
+      hp_live~,
+      extra_live~,
+      foe_hps=own_hps,
     )
     match (a_own, a_opp) {
       (None, _) => return -1.0
@@ -3068,6 +3171,9 @@ pub fn team_rollout(
                 attacker_is_own=true,
                 screen_io=screen_buf,
                 hazard_io=hazard_buf,
+                attacker_hp=own_hps[own_active],
+                hp_live~,
+                extra_live~,
               )
               opp_hps[opp_active] = res_hp
               if !res_immune && clears_user_hazards(mv_own.name) {
@@ -3093,6 +3199,9 @@ pub fn team_rollout(
                 herb_live~,
                 attacker_consumed=own_item_consumed,
                 defender_consumed=opp_item_consumed,
+                extra_live~,
+                rng=Some(rng),
+                attacker_locked=own_protean_locked,
               )
               apply_held_item_stat_reset_pair(
                 own, own_active, own_hps, own_ranks, own_item_consumed,
@@ -3335,6 +3444,9 @@ pub fn team_rollout(
                 attacker_is_own=false,
                 screen_io=screen_buf,
                 hazard_io=hazard_buf,
+                attacker_hp=opp_hps[opp_active],
+                hp_live~,
+                extra_live~,
               )
               own_hps[own_active] = res_hp
               if !res_immune && clears_user_hazards(mv_opp.name) {
@@ -3360,6 +3472,9 @@ pub fn team_rollout(
                 herb_live~,
                 attacker_consumed=opp_item_consumed,
                 defender_consumed=own_item_consumed,
+                extra_live~,
+                rng=Some(rng),
+                attacker_locked=opp_protean_locked,
               )
               apply_held_item_stat_reset_pair(
                 own, own_active, own_hps, own_ranks, own_item_consumed,
@@ -3568,6 +3683,9 @@ pub fn team_rollout(
                 attacker_is_own=false,
                 screen_io=screen_buf,
                 hazard_io=hazard_buf,
+                attacker_hp=opp_hps[opp_active],
+                hp_live~,
+                extra_live~,
               )
               own_hps[own_active] = res_hp
               if !res_immune && clears_user_hazards(mv_opp.name) {
@@ -3593,6 +3711,9 @@ pub fn team_rollout(
                 herb_live~,
                 attacker_consumed=opp_item_consumed,
                 defender_consumed=own_item_consumed,
+                extra_live~,
+                rng=Some(rng),
+                attacker_locked=opp_protean_locked,
               )
               apply_held_item_stat_reset_pair(
                 own, own_active, own_hps, own_ranks, own_item_consumed,
@@ -3833,6 +3954,9 @@ pub fn team_rollout(
                 attacker_is_own=true,
                 screen_io=screen_buf,
                 hazard_io=hazard_buf,
+                attacker_hp=own_hps[own_active],
+                hp_live~,
+                extra_live~,
               )
               opp_hps[opp_active] = res_hp
               if !res_immune && clears_user_hazards(mv_own.name) {
@@ -3858,6 +3982,9 @@ pub fn team_rollout(
                 herb_live~,
                 attacker_consumed=own_item_consumed,
                 defender_consumed=opp_item_consumed,
+                extra_live~,
+                rng=Some(rng),
+                attacker_locked=own_protean_locked,
               )
               apply_held_item_stat_reset_pair(
                 own, own_active, own_hps, own_ranks, own_item_consumed,
@@ -4028,6 +4155,9 @@ pub fn team_rollout(
               attacker_is_own=true,
               screen_io=screen_buf,
                 hazard_io=hazard_buf,
+              attacker_hp=own_hps[own_active],
+              hp_live~,
+              extra_live~,
             )
             opp_hps[opp_active] = res_hp
             if !res_immune && clears_user_hazards(mv_own.name) {
@@ -4053,6 +4183,9 @@ pub fn team_rollout(
               herb_live~,
               attacker_consumed=own_item_consumed,
               defender_consumed=opp_item_consumed,
+              extra_live~,
+              rng=Some(rng),
+              attacker_locked=own_protean_locked,
             )
             apply_held_item_stat_reset_pair(
               own, own_active, own_hps, own_ranks, own_item_consumed,
@@ -4222,6 +4355,9 @@ pub fn team_rollout(
               attacker_is_own=false,
               screen_io=screen_buf,
                 hazard_io=hazard_buf,
+              attacker_hp=opp_hps[opp_active],
+              hp_live~,
+              extra_live~,
             )
             own_hps[own_active] = res_hp
             if !res_immune && clears_user_hazards(mv_opp.name) {
@@ -4247,6 +4383,9 @@ pub fn team_rollout(
               herb_live~,
               attacker_consumed=opp_item_consumed,
               defender_consumed=own_item_consumed,
+              extra_live~,
+              rng=Some(rng),
+              attacker_locked=opp_protean_locked,
             )
             apply_held_item_stat_reset_pair(
               own, own_active, own_hps, own_ranks, own_item_consumed,

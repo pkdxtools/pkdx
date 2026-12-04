@@ -99,6 +99,10 @@ pub(all) struct DamageCache {
   mut misses : Int
   mut disk_hits : Int
   mut disk_misses : Int
+  // 残り HP 比例とラスターパージ系のちからずく補正。0 のときは名前を見ない。
+  mut hp_scale : Int
+  mut extra_live : Int
+  hp_variants : @hashmap.HashMap[HpVarKey, Array[@model.DamageOutcome]]
 }
 
 ///|
@@ -118,8 +122,23 @@ pub fn new_damage_cache(
     misses: 0,
     disk_hits: 0,
     disk_misses: 0,
+    hp_scale: 0,
+    extra_live: 0,
+    hp_variants: @hashmap.HashMap([]),
   }
 }
+
+///|
+struct HpVarKey {
+  key : DamageKey
+  power : Int
+} derive(Eq, Hash)
+
+///|
+pub extend HpVarKey with Eq::{not_equal, equal}
+
+///|
+pub extend HpVarKey with Hash::{hash, hash_combine}
 
 ///|
 /// Materialize a `CacheKeyInput` for the L2 cache from the resolved
@@ -786,6 +805,8 @@ fn damage_variants_cached(
   atk_flash_fire? : Bool = false,
   def_flash_fire? : Bool = false,
   wall? : @model.Wall = @model.Wall::NoWall,
+  atk_hp? : Int = -1,
+  def_hp? : Int = -1,
 ) -> Array[@model.DamageOutcome] {
   let (early, key, raw_attacker, raw_defender, mv) = prepare_damage_lookup(
     my_attacker,
@@ -812,6 +833,54 @@ fn damage_variants_cached(
   )
   if early {
     return [{ probability: 1.0, mean_damage: 0, hits_count: 1, hit_steps: [] }]
+  }
+  // 該当技がいない入力は hp_scale も extra_live も 0。名前比較にもディスクにも入らない。
+  // 威力が変わるときだけ別キー。L2 は atk_hp を 0 に潰すので書かない。
+  if cache.hp_scale != 0 || cache.extra_live != 0 {
+    let atk_for_scale = effective_combatant(
+      raw_attacker, atk_mega, protean_locked=atk_protean_locked,
+    )
+    let def_for_scale = effective_combatant(
+      raw_defender, def_mega, protean_locked=def_protean_locked,
+    )
+    let scaled = payoff_scaled_move(
+      mv, atk_for_scale, def_for_scale, atk_hp, def_hp, cache.hp_scale, cache.extra_live,
+    )
+    if scaled.power != mv.power {
+      let hk : HpVarKey = { key, power: scaled.power }
+      match cache.hp_variants.get(hk) {
+        Some(v) => {
+          cache.hits = cache.hits + 1
+          return v
+        }
+        None => {
+          cache.misses = cache.misses + 1
+          let attacker = attacker_for_flash_fire(
+            atk_for_scale, scaled, weather, atk_flash_fire,
+          )
+          let protean_consumed = atk_protean_locked != ""
+          let v = compute_damage_variants(
+            attacker,
+            def_for_scale,
+            scaled,
+            key.atk_rank,
+            key.def_rank,
+            atk_burn~,
+            atk_ranks_full=Some(atk_ranks),
+            def_ranks_full=Some(def_ranks),
+            weather~,
+            field~,
+            protean_consumed~,
+            def_disguise_intact~,
+            atk_flash_fire~,
+            def_flash_fire~,
+            wall~,
+          )
+          cache.hp_variants[hk] = v
+          return v
+        }
+      }
+    }
   }
   match cache.variants_data.get(key) {
     Some(v) => {

@@ -251,6 +251,7 @@ test "with_post_hit_effects: FixedFraction heals attacker active slot" {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
   let mv = mk_heal_move(
     "じこさいせい",
@@ -396,6 +397,7 @@ fn mk_weather_state() -> SwitchingGameState {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
 }
 
@@ -1403,6 +1405,7 @@ test "with_post_hit_effects: Drain heals attacker by dealt/2" {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
   let mv = mk_drain_move()
   let attacker_team = [combatant, combatant]
@@ -1525,6 +1528,7 @@ test "with_post_hit_effects: Drain reversed by defender's ヘドロえき" {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
   let mv = mk_drain_move()
   let attacker_team = [attacker_combatant, attacker_combatant]
@@ -1697,6 +1701,7 @@ fn mk_seed_state() -> SwitchingGameState {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
 }
 
@@ -2338,6 +2343,7 @@ fn mk_painsplit_state() -> SwitchingGameState {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
 }
 
@@ -2655,6 +2661,7 @@ fn mk_wish_state() -> SwitchingGameState {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
 }
 
@@ -3139,6 +3146,7 @@ test "attempt_turn_with_cache: Wish used on turn T heals at EOT(T+1)" {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
   // Turn T: my[0] uses Wish, opp uses idle. EOT inside attempt_turn_with_cache
   // ticks the just-set wish_turns from 2 → 1; HP is unchanged this turn.
@@ -3284,6 +3292,7 @@ test "attempt_turn_with_cache: Switch threads Wish to replacement (real path)" {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
   // Turn T: my[0] uses Wish, EOT ticks 2 → 1.
   let outs_t = attempt_turn_with_cache(

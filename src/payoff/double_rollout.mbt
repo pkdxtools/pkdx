@@ -803,7 +803,7 @@ fn rollout_land(
     _ => ()
   }
   if rod_nullifies(state, actor, target, my, opp) {
-    raise_rod_spa(state, target)
+    raise_rod_spa(state, target, my, opp)
     return (0, false)
   }
   on_hazard_connect(state, actor, target, mv, my, opp)

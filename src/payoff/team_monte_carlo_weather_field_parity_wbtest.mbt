@@ -112,6 +112,7 @@ fn h1_state_from_weather_field(
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
 }
 

@@ -53,6 +53,23 @@ pub fn clamp_rank_for(owner_ability : String, raw : Int) -> Int {
 }
 
 ///|
+/// 自分への能力変化を 1 段階書く。`delta` は技の生の増減で、あまのじゃく は
+/// `self_stage_delta` で反転してから `clamp_rank_for` する。
+/// `apply_stat_effects` の自分側と、相手ダウン以外の上昇、ものまねハーブの
+/// コピーが同じ関数を通る。
+pub fn apply_self_stage_delta(
+  ranks : Array[Int],
+  ability : String,
+  stat : Int,
+  delta : Int,
+) -> Unit {
+  if stat < 0 || stat >= ranks.length() || delta == 0 {
+    return
+  }
+  ranks[stat] = clamp_rank_for(ability, ranks[stat] + self_stage_delta(ability, delta))
+}
+
+///|
 /// Compare two combatants' turn order accounting for move priority. Returns
 /// `+1` if `a` acts before `b`, `-1` if after, `0` on a full tie. Priority
 /// dominates; speed is the tie-breaker (matches in-game rules).

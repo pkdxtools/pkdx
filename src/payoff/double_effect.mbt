@@ -228,17 +228,21 @@ fn apply_flinch_result(
   mon : Combatant,
   st : @model.StatusCondition,
   fire : Bool,
+  my : Array[Combatant],
+  opp : Array[Combatant],
 ) -> Unit {
   set_status(state, origin, st)
   if !fire || !ability_flinch_speed_boost(mon.ability) {
     return
   }
   let i = slot_index(origin)
+  let before = rank_before(state, i)
   let ranks = read_ranks(state, i)
   if ranks.length() > 4 {
     ranks[4] = clamp_rank_for(mon.ability, ranks[4] + 1)
     write_ranks(state, i, ranks)
   }
+  settle_double_slot(state, i, before, my, opp)
 }
 
 ///|
@@ -263,7 +267,7 @@ fn stop_for_flinch(
   if outs.length() <= 1 {
     if outs.length() == 1 {
       let (_, st, fire) = outs[0]
-      apply_flinch_result(state, origin, mon, st, fire)
+      apply_flinch_result(state, origin, mon, st, fire, my, opp)
     }
     return turn_after(
       cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
@@ -273,7 +277,7 @@ fn stop_for_flinch(
   for o in outs {
     let (prob, st, fire) = o
     let branch = copy_field(state)
-    apply_flinch_result(branch, origin, mon, st, fire)
+    apply_flinch_result(branch, origin, mon, st, fire, my, opp)
     acc = acc +
       prob *
       turn_after(
@@ -322,7 +326,7 @@ fn sample_flinch_stop(
     st = last_st
     fire = last_fire
   }
-  apply_flinch_result(state, origin, mon, st, fire)
+  apply_flinch_result(state, origin, mon, st, fire, my, opp)
 }
 
 ///|
@@ -388,8 +392,10 @@ fn apply_self_stats(
       if hp_at(state, origin) <= 0 {
         return
       }
+      let idx = slot_index(origin)
+      let before = rank_before(state, idx)
       let mon = battle_mon(state, actor.is_me, actor.squad, my, opp)
-      let ranks = read_ranks(state, slot_index(origin))
+      let ranks = read_ranks(state, idx)
       let dummy = Array::make(5, 0)
       apply_stat_effects(
         ranks,
@@ -399,7 +405,8 @@ fn apply_self_stats(
         attacker_ability=mon.ability,
         defender_ability="",
       )
-      write_ranks(state, slot_index(origin), ranks)
+      write_ranks(state, idx, ranks)
+      settle_double_slot(state, idx, before, my, opp)
     }
   }
 }
@@ -426,6 +433,7 @@ fn apply_struck_stats(
     return
   }
   let idx = slot_index(target)
+  let before = rank_before(state, idx)
   let seen = defender_for_mold_breaker(atk, def)
   if flower_veil_blocks(state, idx, seen, my, opp) {
     return
@@ -443,6 +451,7 @@ fn apply_struck_stats(
     defender_type2=seen.pokemon.type2,
   )
   write_ranks(state, idx, opp_ranks)
+  settle_double_slot(state, idx, before, my, opp)
 }
 
 ///|

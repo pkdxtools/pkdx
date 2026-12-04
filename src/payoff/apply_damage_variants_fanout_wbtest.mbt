@@ -162,6 +162,7 @@ fn advf_state(my_hp : Int, opp_hp : Int) -> SwitchingGameState {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
 }
 

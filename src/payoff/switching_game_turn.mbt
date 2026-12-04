@@ -240,6 +240,27 @@ fn clear_turn_flinch(state : SwitchingGameState) -> SwitchingGameState {
 ///|
 /// ふくつのこころ: ひるみで行動を止められた側の素早さランクを +1 する (`clamp_rank_for`)。
 /// 発火条件は `flinched_outcomes` の第 3 要素 (行動前にひるみが効いた枝) に限る。
+fn ws_mirror_flinch(
+  ws : TurnWorkspace,
+  is_me : Bool,
+  before : Array[Int],
+  my_team : Array[Combatant],
+  opp_team : Array[Combatant],
+) -> TurnWorkspace {
+  let my_ranks = ws.my_ranks.copy()
+  let opp_ranks = ws.opp_ranks.copy()
+  let my_c = ws.my_item_consumed.copy()
+  let opp_c = ws.opp_item_consumed.copy()
+  let before_my = if is_me { before } else { my_ranks.copy() }
+  let before_opp = if is_me { opp_ranks.copy() } else { before }
+  copy_rises_both(
+    before_my, my_ranks, my_team, ws.my_active, ws.my_hps, my_c,
+    before_opp, opp_ranks, opp_team, ws.opp_active, ws.opp_hps, opp_c,
+  )
+  { ..ws, my_ranks, opp_ranks, my_item_consumed: my_c, opp_item_consumed: opp_c }
+}
+
+///|
 fn ws_with_flinch_speed_boost(
   ws : TurnWorkspace,
   is_me : Bool,
@@ -320,12 +341,22 @@ fn resolve_pending_attempt(
         slot,
         user_team,
       )
+      let before_rise = if steadfast && ws.stat_herb_live != 0 {
+        if is_me { ws_o.my_ranks.copy() } else { ws_o.opp_ranks.copy() }
+      } else {
+        []
+      }
       let ws_f = if steadfast {
         ws_with_flinch_speed_boost(ws_o, is_me, holder_ability)
       } else {
         ws_o
       }
-      result.push((p, ws_to_state(ws_f, bump_turn=false)))
+      let ws_h = if before_rise.length() == 0 {
+        ws_f
+      } else {
+        ws_mirror_flinch(ws_f, is_me, before_rise, my_team, opp_team)
+      }
+      result.push((p, ws_to_state(ws_h, bump_turn=false)))
     }
     return result
   }
@@ -505,6 +536,7 @@ priv struct TurnWorkspace {
   my_traced : Array[String]
   opp_traced : Array[String]
   turn : Int
+  stat_herb_live : Int
 }
 
 ///|
@@ -579,6 +611,7 @@ fn ws_from_state(state : SwitchingGameState) -> TurnWorkspace {
     my_traced: state.my_traced.copy(),
     opp_traced: state.opp_traced.copy(),
     turn: state.turn,
+    stat_herb_live: state.stat_herb_live,
   }
 }
 
@@ -658,6 +691,7 @@ fn ws_to_state(ws : TurnWorkspace, bump_turn~ : Bool) -> SwitchingGameState {
     } else {
       ws.turn
     },
+    stat_herb_live: ws.stat_herb_live,
   }
 }
 
@@ -1380,6 +1414,7 @@ fn clone_state(
     my_traced: state.my_traced.copy(),
     opp_traced: state.opp_traced.copy(),
     turn: state.turn + turn_delta,
+    stat_herb_live: state.stat_herb_live,
   }
 }
 
@@ -1625,6 +1660,8 @@ pub fn transition_with_cache(
   // どくびしの吸収だけ層が減る。0 のままなら下のリテラルは従来と同じ値。
   let mut my_toxic_now = state.my_toxic
   let mut opp_toxic_now = state.opp_toxic
+  let mut before_my_entry : Array[Int] = []
+  let mut before_opp_entry : Array[Int] = []
   match (my_core, opp_core) {
     (Switch(i), Switch(j)) => {
       my_active_new = i
@@ -1633,6 +1670,10 @@ pub fn transition_with_cache(
       for k in 0..<5 {
         my_ranks_new[k] = 0
         opp_ranks_new[k] = 0
+      }
+      if state.stat_herb_live != 0 {
+        before_my_entry = my_ranks_new.copy()
+        before_opp_entry = opp_ranks_new.copy()
       }
       my_status_new[state.my_active] = reset_toxic_counter_on_switch(
         my_status_new[state.my_active],
@@ -1736,6 +1777,10 @@ pub fn transition_with_cache(
       for k in 0..<5 {
         my_ranks_new[k] = 0
       }
+      if state.stat_herb_live != 0 {
+        before_my_entry = my_ranks_new.copy()
+        before_opp_entry = opp_ranks_new.copy()
+      }
       my_status_new[state.my_active] = reset_toxic_counter_on_switch(
         my_status_new[state.my_active],
       )
@@ -1792,6 +1837,10 @@ pub fn transition_with_cache(
       opp_active_new = j
       for k in 0..<5 {
         opp_ranks_new[k] = 0
+      }
+      if state.stat_herb_live != 0 {
+        before_my_entry = my_ranks_new.copy()
+        before_opp_entry = opp_ranks_new.copy()
       }
       opp_status_new[state.opp_active] = reset_toxic_counter_on_switch(
         opp_status_new[state.opp_active],
@@ -1949,7 +1998,8 @@ pub fn transition_with_cache(
       let my_i = my_item_consumed_new.copy()
       let opp_i = opp_item_consumed_new.copy()
       install_trace_snap(snap, my_r, opp_r, my_t, opp_t)
-      apply_held_item_stat_reset_pair(
+      settle_pair_herbs(
+        state.stat_herb_live, before_my_entry, before_opp_entry,
         my_team_base, my_active_new, my_h, my_r, my_i,
         opp_team_base, opp_active_new, opp_h, opp_r, opp_i,
       )
@@ -2025,6 +2075,7 @@ pub fn transition_with_cache(
           my_traced: my_t,
           opp_traced: opp_t,
           turn: state.turn + 1,
+          stat_herb_live: state.stat_herb_live,
         },
       ))
     }
@@ -2036,7 +2087,8 @@ pub fn transition_with_cache(
   opp_team = overlay_traced_team(opp_team_base, opp_traced_new, opp_megaed_new)
   // しろいハーブ: 登場時いかく (Switch arm 内) の直後に両 active を判定する。登場した
   // 個体は技より前に判定されるので、いかく で下がった能力はこのターンの技に効く前に解除される。
-  apply_held_item_stat_reset_pair(
+  settle_pair_herbs(
+    state.stat_herb_live, before_my_entry, before_opp_entry,
     my_team, my_active_new, my_hps_new, my_ranks_new, my_item_consumed_new,
     opp_team, opp_active_new, opp_hps_new, opp_ranks_new, opp_item_consumed_new,
   )
@@ -2113,6 +2165,7 @@ pub fn transition_with_cache(
     my_traced: my_traced_new,
     opp_traced: opp_traced_new,
     turn: state.turn + 1,
+    stat_herb_live: state.stat_herb_live,
   }
   // fresh はターン開始値から決める。途中のコピーが落としてもここで上書きする。
   settle_fresh_outcomes(
@@ -2629,6 +2682,7 @@ fn pass_turn_state(
     my_traced: state.my_traced.copy(),
     opp_traced: state.opp_traced.copy(),
     turn: state.turn + 1,
+    stat_herb_live: state.stat_herb_live,
   }
 }
 
@@ -2942,6 +2996,7 @@ pub fn attempt_turn_with_cache(
         my_traced: state.my_traced,
         opp_traced: state.opp_traced,
         turn: state.turn,
+        stat_herb_live: state.stat_herb_live,
       }
       // メガ進化はターン頭に起きる。両者行動の枝は transition_with_cache が適用するので
       // そのまま渡し、それ以外の枝 (非行動側の Mega を含む) は先に `turn_start_mega` で適用する。
@@ -3262,11 +3317,17 @@ fn partial_act_outcomes(
   let mut pre_dmg_defender_hp : Int = 0
   let mut my_toxic_now = state.my_toxic
   let mut opp_toxic_now = state.opp_toxic
+  let mut before_my_entry : Array[Int] = []
+  let mut before_opp_entry : Array[Int] = []
   match (me_is_actor, core) {
     (true, Switch(i)) => {
       my_active = i
       for k in 0..<5 {
         my_ranks[k] = 0
+      }
+      if state.stat_herb_live != 0 {
+        before_my_entry = my_ranks.copy()
+        before_opp_entry = opp_ranks.copy()
       }
       my_status_copy[state.my_active] = reset_toxic_counter_on_switch(
         my_status_copy[state.my_active],
@@ -3309,6 +3370,10 @@ fn partial_act_outcomes(
       opp_active = j
       for k in 0..<5 {
         opp_ranks[k] = 0
+      }
+      if state.stat_herb_live != 0 {
+        before_my_entry = my_ranks.copy()
+        before_opp_entry = opp_ranks.copy()
       }
       opp_status_copy[state.opp_active] = reset_toxic_counter_on_switch(
         opp_status_copy[state.opp_active],
@@ -3389,7 +3454,8 @@ fn partial_act_outcomes(
   opp_team = overlay_traced_team(opp_team_base, opp_traced, opp_megaed)
   // しろいハーブ: 登場時いかく / メガ進化の直後に両 active を判定する (transition_with_cache
   // と同じ位置。ここでは技は撃たれないので、登場・メガの後で判定すれば各判定点を覆う)。
-  apply_held_item_stat_reset_pair(
+  settle_pair_herbs(
+    state.stat_herb_live, before_my_entry, before_opp_entry,
     my_team, my_active, my_hps, my_ranks, my_item_consumed,
     opp_team, opp_active, opp_hps, opp_ranks, opp_item_consumed,
   )
@@ -3465,6 +3531,7 @@ fn partial_act_outcomes(
     my_traced,
     opp_traced,
     turn: state.turn + 1,
+    stat_herb_live: state.stat_herb_live,
   }
   match attack_event {
     None => [(1.0, base_state)]
@@ -4188,10 +4255,13 @@ pub fn switching_game_winrate_stats(
     my_traced: Array::make(my_team.length(), ""),
     opp_traced: Array::make(opp_team.length(), ""),
     turn: 0,
+    stat_herb_live: roster_stat_herb_live(my_team, opp_team),
   }
   // 登場時いかく: 先発 lead 同士 (双方 slot 0、megaed 全 false)。再帰前なので
   // state の rank 配列を直接 mutate してよい。どちらもトレースでないときは
   // 下の 2 呼び出しが従来どおり自分→相手の順。
+  let before_my_lead = stage_snapshot(state.stat_herb_live, state.my_ranks)
+  let before_opp_lead = stage_snapshot(state.stat_herb_live, state.opp_ranks)
   match resolve_trace_entries(
     my_team, 0, state.my_megaed, state.my_status, state.my_ranks, state.my_traced,
     opp_team, 0, state.opp_megaed, state.opp_status, state.opp_ranks, state.opp_traced,
@@ -4222,7 +4292,8 @@ pub fn switching_game_winrate_stats(
           let my_item = state.my_item_consumed.copy()
           let opp_item = state.opp_item_consumed.copy()
           install_trace_snap(snap, my_ranks, opp_ranks, my_traced, opp_traced)
-          apply_held_item_stat_reset_pair(
+          settle_pair_herbs(
+            state.stat_herb_live, before_my_lead, before_opp_lead,
             my_team, 0, my_hps, my_ranks, my_item,
             opp_team, 0, opp_hps, opp_ranks, opp_item,
           )
@@ -4250,7 +4321,8 @@ pub fn switching_game_winrate_stats(
       }
   }
   // しろいハーブ: 先発の登場時いかく直後に両 lead を判定する (rank 配列は state 直書き)。
-  apply_held_item_stat_reset_pair(
+  settle_pair_herbs(
+    state.stat_herb_live, before_my_lead, before_opp_lead,
     my_team, 0, state.my_hps, state.my_ranks, state.my_item_consumed,
     opp_team, 0, state.opp_hps, state.opp_ranks, state.opp_item_consumed,
   )

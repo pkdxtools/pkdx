@@ -131,7 +131,15 @@ fn battle_mon(
   opp : Array[Combatant],
 ) -> Combatant {
   let base = squad_mon(is_me, squad, my, opp)
-  effective_combatant(base, mega_bit(state, is_me, squad) != 0)
+  let eff = effective_combatant(base, mega_bit(state, is_me, squad) != 0)
+  if state.herb_live == 0 || state.used_item == 0 || squad < 0 {
+    return eff
+  }
+  if item_used(state, is_me, squad) && holds_stat_herb(eff.item) {
+    { ..eff, item: "" }
+  } else {
+    eff
+  }
 }
 
 ///|

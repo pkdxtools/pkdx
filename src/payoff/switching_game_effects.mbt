@@ -1399,6 +1399,7 @@ fn with_status_set(
     my_traced: state.my_traced.copy(),
     opp_traced: state.opp_traced.copy(),
     turn: state.turn,
+    stat_herb_live: state.stat_herb_live,
   }
 }
 
@@ -2018,6 +2019,7 @@ pub fn apply_eot(
     my_traced: state.my_traced.copy(),
     opp_traced: state.opp_traced.copy(),
     turn: state.turn,
+    stat_herb_live: state.stat_herb_live,
   }
 }
 

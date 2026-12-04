@@ -115,6 +115,7 @@ priv struct DoubleFieldHp {
   mut weather_turns : Int
   mut field : @model.Field
   mut field_turns : Int
+  herb_live : Int
 }
 
 ///|
@@ -256,6 +257,7 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     weather_turns: s.weather_turns,
     field: s.field,
     field_turns: s.field_turns,
+    herb_live: s.herb_live,
   }
 }
 
@@ -974,7 +976,7 @@ fn land_and_continue(
     _ => ()
   }
   if rod_nullifies(state, actor, target, my, opp) {
-    raise_rod_spa(state, target)
+    raise_rod_spa(state, target, my, opp)
     return next(state, dealt, landed)
   }
   on_hazard_connect(state, actor, target, mv, my, opp)
@@ -1585,6 +1587,7 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     weather_turns: 0,
     field: @model.Field::None,
     field_turns: 0,
+    herb_live: roster_stat_herb_live(my, opp),
   }
   for i in 0..<4 {
     s.entered[i] = 1

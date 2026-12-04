@@ -219,6 +219,9 @@ pub(all) struct SwitchingGameState {
   // 交代で出ていく slot と、そのターンにメガ進化した slot は "" に戻す。
   my_traced : Array[String]
   opp_traced : Array[String]
+  // 0 のときものまねハーブの前後比較をしない。しろいハーブの既存呼び出しは残す。
+  // 探索の開始で roster から一度だけ立て、完全リテラルは同じ値を渡す。
+  stat_herb_live : Int
 } derive(Debug, Eq, Hash)
 
 ///|
@@ -1668,6 +1671,8 @@ fn with_post_hit_effects(
     atk_break_ability,
     defender_ability,
   )
+  let before_attacker = stage_snapshot(state.stat_herb_live, attacker_ranks)
+  let before_defender = stage_snapshot(state.stat_herb_live, defender_ranks)
   apply_stat_effects(
     attacker_ranks,
     defender_ranks,
@@ -1858,6 +1863,39 @@ fn with_post_hit_effects(
     opp_item_consumed
   } else {
     my_item_consumed
+  }
+  if state.stat_herb_live != 0 {
+    if attacker_is_me {
+      copy_rises_both(
+        before_attacker,
+        attacker_ranks,
+        attacker_team,
+        attacker_active,
+        attacker_hps,
+        attacker_item_consumed,
+        before_defender,
+        defender_ranks,
+        defender_team,
+        defender_active,
+        defender_hps,
+        defender_item_consumed,
+      )
+    } else {
+      copy_rises_both(
+        before_defender,
+        defender_ranks,
+        defender_team,
+        defender_active,
+        defender_hps,
+        defender_item_consumed,
+        before_attacker,
+        attacker_ranks,
+        attacker_team,
+        attacker_active,
+        attacker_hps,
+        attacker_item_consumed,
+      )
+    }
   }
   apply_held_item_stat_reset(
     attacker_team,
@@ -2370,6 +2408,7 @@ fn with_absorb_effects(
   // the move before `onTryHit`), so it gains no boost and no heal.
   let holder_alive = defender_slot < holder_hps.length() &&
     holder_hps[defender_slot] > 0
+  let before_holder = stage_snapshot(state.stat_herb_live, holder_ranks)
   if holder_alive && defender_slot < defender_team.length() {
     match ability_absorb_boost(holder_ability) {
       Some((stat, delta)) =>
@@ -2425,6 +2464,36 @@ fn with_absorb_effects(
       state.weather,
     )
   }
+  let mut my_item_consumed = state.my_item_consumed
+  let mut opp_item_consumed = state.opp_item_consumed
+  if state.stat_herb_live != 0 {
+    let deltas = positive_stage_deltas(before_holder, holder_ranks)
+    if deltas.length() > 0 {
+      my_item_consumed = state.my_item_consumed.copy()
+      opp_item_consumed = state.opp_item_consumed.copy()
+      let atk_ranks = if attacker_is_me { my_ranks } else { opp_ranks }
+      let atk_hps = if attacker_is_me { my_hps } else { opp_hps }
+      let atk_consumed = if attacker_is_me {
+        my_item_consumed
+      } else {
+        opp_item_consumed
+      }
+      let atk_ability = if attacker_slot >= 0 && attacker_slot < attacker_team.length() {
+        attacker_team[attacker_slot].ability
+      } else {
+        ""
+      }
+      let _ = try_mirror_copy(
+        attacker_team,
+        attacker_slot,
+        atk_hps,
+        atk_ranks,
+        atk_consumed,
+        atk_ability,
+        deltas,
+      )
+    }
+  }
   let absorbed = {
     ..state,
     my_ranks,
@@ -2435,6 +2504,8 @@ fn with_absorb_effects(
     opp_protean_locked,
     my_flash_fire,
     opp_flash_fire,
+    my_item_consumed,
+    opp_item_consumed,
   }
   // onTryHit null still MoveFails, so サンダーダイブ crashes. Other moves are
   // unchanged (`with_crash_damage` is identity when `is_crash_move` is false).
@@ -2570,11 +2641,7 @@ fn apply_stat_effects(
       continue
     }
     if eff.stat >= 0 && eff.stat < ranks.length() {
-      let delta = if ability_reverses_stat_changes(holder_ability) {
-        -eff.delta
-      } else {
-        eff.delta
-      }
+      let delta = self_stage_delta(holder_ability, eff.delta)
       if eff.target == 1 && delta < 0 {
         if !ability_blocks_opp_stat_drop(
           holder_ability,
@@ -2586,7 +2653,7 @@ fn apply_stat_effects(
           landed[eff.stat] = true
         }
       } else {
-        ranks[eff.stat] = clamp_rank_for(holder_ability, ranks[eff.stat] + delta)
+        apply_self_stage_delta(ranks, holder_ability, eff.stat, eff.delta)
       }
     }
   }

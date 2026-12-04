@@ -35,7 +35,7 @@
 ///
 /// ひらいしんの引きつけは下の `strike_with_draw`。よびみずは
 /// シャリタツの特性（本文はある）だが引きつけは未接続。スポットライトは available = 0。
-/// しろいハーブは入れない。技の能力ランク変化は `double_effect.mbt`。
+/// しろいハーブとものまねハーブは `double_herb.mbt`。技の能力ランク変化は `double_effect.mbt`。
 /// メガシンカではいかくを撃たない（`double_mega.mbt`）。
 /// 状態異常は `double_status.mbt`。
 
@@ -216,6 +216,8 @@ fn intimidate_onto(
   if flower_veil_blocks(state, target_idx, target, my, opp) {
     return
   }
+  let before_e = rank_before(state, entrant_idx)
+  let before_t = rank_before(state, target_idx)
   let e_ranks = read_ranks(state, entrant_idx)
   let t_ranks = read_ranks(state, target_idx)
   apply_intimidate_on_entry(
@@ -228,6 +230,9 @@ fn intimidate_onto(
   )
   write_ranks(state, entrant_idx, e_ranks)
   write_ranks(state, target_idx, t_ranks)
+  settle_double_pair(
+    state, entrant_idx, before_e, target_idx, before_t, my, opp,
+  )
 }
 
 ///|
@@ -565,9 +570,16 @@ fn rod_nullifies(
 }
 
 ///|
-fn raise_rod_spa(state : DoubleFieldHp, target : @doubles.DoubleSlot) -> Unit {
+fn raise_rod_spa(
+  state : DoubleFieldHp,
+  target : @doubles.DoubleSlot,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Unit {
   let i = slot_index(target)
+  let before = rank_before(state, i)
   set_rank(state, i, 2, clamp_rank_for("ひらいしん", field_rank(state, i, 2) + 1))
+  settle_double_slot(state, i, before, my, opp)
 }
 
 ///|

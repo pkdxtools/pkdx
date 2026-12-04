@@ -269,18 +269,23 @@ fn on_hazard_connect(
     clear_hazard_side(state, true)
     clear_hazard_side(state, false)
     let slot = live_slot(state, actor)
+    let before = rank_before(state, slot_index(slot))
     if !move_has_self_stat(mv, 0) {
       raise_own_stage(state, slot, atk.ability, 0, 1)
     }
     if !move_has_self_stat(mv, 4) {
       raise_own_stage(state, slot, atk.ability, 4, 1)
     }
+    settle_double_slot(state, slot_index(slot), before, my, opp)
     return
   }
   if clears_user_hazards(mv.name) {
     clear_hazard_side(state, actor.is_me)
     if mv.name == "こうそくスピン" && !move_has_self_stat(mv, 4) {
-      raise_own_stage(state, live_slot(state, actor), atk.ability, 4, 1)
+      let slot = live_slot(state, actor)
+      let before = rank_before(state, slot_index(slot))
+      raise_own_stage(state, slot, atk.ability, 4, 1)
+      settle_double_slot(state, slot_index(slot), before, my, opp)
     }
     poison_from_killer_spin(state, target, mv, my, opp)
   }
@@ -463,6 +468,7 @@ fn apply_one_entry_hazard(
   let mon = defender_of(state, slot, my, opp)
   let hps = [hp_at(state, slot)]
   let st = [status_at(state, slot)]
+  let before = rank_before(state, idx)
   let ranks = read_ranks(state, idx)
   let toxic_next = apply_entry_hazards(
     [mon],
@@ -480,6 +486,7 @@ fn apply_one_entry_hazard(
   set_hp(state, slot, hps[0])
   set_status(state, slot, st[0])
   write_ranks(state, idx, ranks)
+  settle_double_slot(state, idx, before, my, opp)
   if state.hazards.length() >= 8 {
     state.hazards[hazard_base(mine) + 2] = toxic_next
   }

@@ -224,6 +224,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     weather_turns: s.weather_turns,
     field: s.field,
     field_turns: s.field_turns,
+    herb_live: s.herb_live,
   }
   let n = if pos.length() < 4 { pos.length() } else { 4 }
   for i in 0..<n {

@@ -579,6 +579,7 @@ fn mk_test_state(
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
 }
 
@@ -945,6 +946,7 @@ fn mk_same_turn_state(
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
 }
 
@@ -1536,6 +1538,7 @@ test "attempt_turn_with_cache: forced switch after recharger faints to EOT" {
     my_traced: [],
     opp_traced: [],
     turn: 0,
+    stat_herb_live: 0,
   }
   let outs1 = attempt_turn_with_cache(
     s0,

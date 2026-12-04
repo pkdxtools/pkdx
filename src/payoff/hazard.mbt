@@ -407,6 +407,49 @@ fn move_has_self_stat(mv : @model.Move, stat : Int) -> Bool {
 }
 
 ///|
+fn finish_removal_boost(
+  state : SwitchingGameState,
+  before_my : Array[Int],
+  before_opp : Array[Int],
+  boosted : SwitchingGameState,
+  attacker_is_me : Bool,
+  attacker_team : Array[Combatant],
+  defender_team : Array[Combatant],
+) -> SwitchingGameState {
+  if state.stat_herb_live == 0 {
+    return boosted
+  }
+  let my_team = if attacker_is_me { attacker_team } else { defender_team }
+  let opp_team = if attacker_is_me { defender_team } else { attacker_team }
+  let my_ranks = boosted.my_ranks.copy()
+  let opp_ranks = boosted.opp_ranks.copy()
+  let my_c = boosted.my_item_consumed.copy()
+  let opp_c = boosted.opp_item_consumed.copy()
+  settle_pair_herbs(
+    1,
+    before_my,
+    before_opp,
+    my_team,
+    boosted.my_active,
+    boosted.my_hps,
+    my_ranks,
+    my_c,
+    opp_team,
+    boosted.opp_active,
+    boosted.opp_hps,
+    opp_ranks,
+    opp_c,
+  )
+  {
+    ..boosted,
+    my_ranks,
+    opp_ranks,
+    my_item_consumed: my_c,
+    opp_item_consumed: opp_c,
+  }
+}
+
+///|
 fn with_self_stage(
   state : SwitchingGameState,
   is_me : Bool,
@@ -623,6 +666,8 @@ fn apply_removal_to_state(
     state, attacker_is_me, attacker_slot, attacker_team,
   )
   if mv.name == "おかたづけ" {
+    let before_my = stage_snapshot(state.stat_herb_live, state.my_ranks)
+    let before_opp = stage_snapshot(state.stat_herb_live, state.opp_ranks)
     let cleared = with_side_hazards_cleared(
       with_side_hazards_cleared(state, true),
       false,
@@ -632,11 +677,14 @@ fn apply_removal_to_state(
     } else {
       with_self_stage(cleared, attacker_is_me, user_ab, 0, 1)
     }
-    if move_has_self_stat(mv, 4) {
+    let sped = if move_has_self_stat(mv, 4) {
       atk
     } else {
       with_self_stage(atk, attacker_is_me, user_ab, 4, 1)
     }
+    finish_removal_boost(
+      state, before_my, before_opp, sped, attacker_is_me, attacker_team, defender_team,
+    )
   } else if clears_user_hazards(mv.name) {
     let cleared = with_user_leech_cleared(
       with_user_bind_cleared(
@@ -646,13 +694,18 @@ fn apply_removal_to_state(
       attacker_is_me,
       attacker_slot,
     )
+    let before_my = stage_snapshot(state.stat_herb_live, state.my_ranks)
+    let before_opp = stage_snapshot(state.stat_herb_live, state.opp_ranks)
     let sped = if mv.name == "こうそくスピン" && !move_has_self_stat(mv, 4) {
       with_self_stage(cleared, attacker_is_me, user_ab, 4, 1)
     } else {
       cleared
     }
-    hazard_poison_if_needed(
+    let poisoned = hazard_poison_if_needed(
       sped, !attacker_is_me, defender_slot, defender_team, mv,
+    )
+    finish_removal_boost(
+      state, before_my, before_opp, poisoned, attacker_is_me, attacker_team, defender_team,
     )
   } else {
     state

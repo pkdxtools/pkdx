@@ -871,7 +871,12 @@ fn team_apply_post_hit(
   immune? : Bool = false,
   defender_flash_fire? : Array[Bool] = [],
   defender_status? : Array[@model.StatusCondition] = [],
+  herb_live? : Int = 0,
+  attacker_consumed? : Array[Bool] = [],
+  defender_consumed? : Array[Bool] = [],
 ) -> Unit {
+  let before_atk = stage_snapshot(herb_live, attacker_ranks)
+  let before_def = stage_snapshot(herb_live, defender_ranks)
   // 吸収 (そうしょく / ちくでん / ちょすい / かんそうはだ / でんきエンジン /
   // ひらいしん / もらいび): 技は当たらない。防御側のランク上昇と 1/4 回復だけ行い、
   // 以降の効果 (stat_effects / recoil / 回復 / 寄生 / ねがいごと / self_ko / recharge)
@@ -907,6 +912,12 @@ fn team_apply_post_hit(
         absorb_ability,
         defender_hps[defender_active],
         max_hp,
+      )
+    }
+    if herb_live != 0 {
+      copy_rises_both(
+        before_atk, attacker_ranks, attacker_team, attacker_active, attacker_hps, attacker_consumed,
+        before_def, defender_ranks, defender_team, defender_active, defender_hps, defender_consumed,
       )
     }
     return
@@ -1098,6 +1109,12 @@ fn team_apply_post_hit(
         defender_status[defender_active] = @model.inflict_status(kind)
       }
     }
+  }
+  if herb_live != 0 {
+    copy_rises_both(
+      before_atk, attacker_ranks, attacker_team, attacker_active, attacker_hps, attacker_consumed,
+      before_def, defender_ranks, defender_team, defender_active, defender_hps, defender_consumed,
+    )
   }
 }
 
@@ -1725,6 +1742,34 @@ fn mc_flinch_speed_boost(ranks : Array[Int], ability : String) -> Unit {
 }
 
 ///|
+fn mc_flinch_and_mirror(
+  live : Int,
+  ranks : Array[Int],
+  ability : String,
+  foe_team : Array[Combatant],
+  foe_slot : Int,
+  foe_hps : Array[Int],
+  foe_ranks : Array[Int],
+  foe_consumed : Array[Bool],
+) -> Unit {
+  if live == 0 {
+    mc_flinch_speed_boost(ranks, ability)
+    return
+  }
+  let before = ranks.copy()
+  mc_flinch_speed_boost(ranks, ability)
+  let deltas = positive_stage_deltas(before, ranks)
+  let foe_ability = if foe_slot >= 0 && foe_slot < foe_team.length() {
+    foe_team[foe_slot].ability
+  } else {
+    ""
+  }
+  let _ = try_mirror_copy(
+    foe_team, foe_slot, foe_hps, foe_ranks, foe_consumed, foe_ability, deltas,
+  )
+}
+
+///|
 /// 解凍 (こおり → None)。こおり以外は変えない。
 fn mc_thaw(defender_status : Array[@model.StatusCondition], slot : Int) -> Unit {
   match defender_status[slot] {
@@ -2084,6 +2129,7 @@ pub fn team_rollout(
   }
   let own_ranks = [0, 0, 0, 0, 0]
   let opp_ranks = [0, 0, 0, 0, 0]
+  let herb_live = roster_stat_herb_live(own_in, opp_in)
   let own_status : Array[@model.StatusCondition] = Array::make(
     own.length(),
     @model.None,
@@ -2188,6 +2234,8 @@ pub fn team_rollout(
   // どちらもトレースでないときは下の 2 呼び出しが従来どおり。rng は消費しない。
   let own_status_lead : Array[@model.StatusCondition] = [own_status[0]]
   let opp_status_lead : Array[@model.StatusCondition] = [opp_status[0]]
+  let before_own_lead = stage_snapshot(herb_live, own_ranks)
+  let before_opp_lead = stage_snapshot(herb_live, opp_ranks)
   match resolve_trace_entries(
     own_base, 0, own_megaed, own_status_lead, own_ranks, own_traced,
     opp_base, 0, opp_megaed, opp_status_lead, opp_ranks, opp_traced,
@@ -2222,7 +2270,8 @@ pub fn team_rollout(
     }
   }
   // しろいハーブ: 先発の登場時いかく直後に両 lead を判定する (DP の lead 配線と同じ位置)。
-  apply_held_item_stat_reset_pair(
+  settle_pair_herbs(
+    herb_live, before_own_lead, before_opp_lead,
     own, own_active, own_hps, own_ranks, own_item_consumed,
     opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
   )
@@ -2701,6 +2750,8 @@ pub fn team_rollout(
           }
           _ => ()
         }
+        let before_own_sw = stage_snapshot(herb_live, own_ranks)
+        let before_opp_sw = stage_snapshot(herb_live, opp_ranks)
         // 設置はランクリセットの後、いかくの前。層が 0 なら HP もフラグも変わらない。
         let mut own_entry_ko = false
         let mut opp_entry_ko = false
@@ -2823,7 +2874,8 @@ pub fn team_rollout(
         opp = overlay_traced_team(opp_base, opp_traced, opp_megaed)
         // しろいハーブ: 登場時いかく (双方の switch 解決後) の直後に両 active を判定する。
         // 技 (Step 3) より前なので、いかく で下がったランクはこのターンの技に効く前に解除される。
-        apply_held_item_stat_reset_pair(
+        settle_pair_herbs(
+          herb_live, before_own_sw, before_opp_sw,
           own, own_active, own_hps, own_ranks, own_item_consumed,
           opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
         )
@@ -3038,6 +3090,9 @@ pub fn team_rollout(
                 mv_own, res_eff, immune=res_immune,
                 defender_flash_fire=opp_flash_fire,
                 defender_status=opp_status,
+                herb_live~,
+                attacker_consumed=own_item_consumed,
+                defender_consumed=opp_item_consumed,
               )
               apply_held_item_stat_reset_pair(
                 own, own_active, own_hps, own_ranks, own_item_consumed,
@@ -3192,7 +3247,10 @@ pub fn team_rollout(
                   opp_flinch,
                 )
                 if steadfast {
-                  mc_flinch_speed_boost(opp_ranks, opp[opp_active].ability)
+                  mc_flinch_and_mirror(
+                    herb_live, opp_ranks, opp[opp_active].ability,
+                    own, own_active, own_hps, own_ranks, own_item_consumed,
+                  )
                 }
                 opp_status[opp_active] = st
                 opp_attempt_acts = acts
@@ -3299,6 +3357,9 @@ pub fn team_rollout(
                 mv_opp, res_eff, immune=res_immune,
                 defender_flash_fire=own_flash_fire,
                 defender_status=own_status,
+                herb_live~,
+                attacker_consumed=opp_item_consumed,
+                defender_consumed=own_item_consumed,
               )
               apply_held_item_stat_reset_pair(
                 own, own_active, own_hps, own_ranks, own_item_consumed,
@@ -3529,6 +3590,9 @@ pub fn team_rollout(
                 mv_opp, res_eff, immune=res_immune,
                 defender_flash_fire=own_flash_fire,
                 defender_status=own_status,
+                herb_live~,
+                attacker_consumed=opp_item_consumed,
+                defender_consumed=own_item_consumed,
               )
               apply_held_item_stat_reset_pair(
                 own, own_active, own_hps, own_ranks, own_item_consumed,
@@ -3683,7 +3747,10 @@ pub fn team_rollout(
                   own_flinch,
                 )
                 if steadfast {
-                  mc_flinch_speed_boost(own_ranks, own[own_active].ability)
+                  mc_flinch_and_mirror(
+                    herb_live, own_ranks, own[own_active].ability,
+                    opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
+                  )
                 }
                 own_status[own_active] = st
                 own_attempt_acts = acts
@@ -3788,6 +3855,9 @@ pub fn team_rollout(
                 mv_own, res_eff, immune=res_immune,
                 defender_flash_fire=opp_flash_fire,
                 defender_status=opp_status,
+                herb_live~,
+                attacker_consumed=own_item_consumed,
+                defender_consumed=opp_item_consumed,
               )
               apply_held_item_stat_reset_pair(
                 own, own_active, own_hps, own_ranks, own_item_consumed,
@@ -3980,6 +4050,9 @@ pub fn team_rollout(
               mv_own, res_eff, immune=res_immune,
               defender_flash_fire=opp_flash_fire,
                 defender_status=opp_status,
+              herb_live~,
+              attacker_consumed=own_item_consumed,
+              defender_consumed=opp_item_consumed,
             )
             apply_held_item_stat_reset_pair(
               own, own_active, own_hps, own_ranks, own_item_consumed,
@@ -4171,6 +4244,9 @@ pub fn team_rollout(
               mv_opp, res_eff, immune=res_immune,
               defender_flash_fire=own_flash_fire,
                 defender_status=own_status,
+              herb_live~,
+              attacker_consumed=opp_item_consumed,
+              defender_consumed=own_item_consumed,
             )
             apply_held_item_stat_reset_pair(
               own, own_active, own_hps, own_ranks, own_item_consumed,

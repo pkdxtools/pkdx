@@ -60,6 +60,7 @@
 /// 本文に百分率がある能力変化は `stat_live`。無い入力は枝を分けない。
 /// テクスチャーは `type_live`。テクスチャー２は最後の技タイプが無いので入れない。
 /// よびみずの引きつけは `drain_live`。ひらいしんと同じ経路。無い入力は判定しない。
+/// もらいび状態は `flash_live`。無い入力は判定しない。引き寄せも特攻上昇も無い。
 /// 入れないもの: ばけのかわ、
 /// 命中・回避ランク、
 /// てんのめぐみ（tokusei に無い）、接触特性、
@@ -124,6 +125,8 @@ priv struct DoubleFieldHp {
   herb_live : Int
   bind_live : Int
   drain_live : Int
+  flash_live : Int
+  mut flash : Int
   mut bind : Int
   mut bind_src : Int
   hp_live : Int
@@ -187,6 +190,8 @@ priv struct DoubleMeanKey {
   mv_pri : Int
   atk_stage : Int
   atk_burn : Int
+  // もらいび状態。0 は未発動。発動中の炎技と未発動を同じ平均に載せない。
+  atk_flash : Int
 } derive(Eq, Hash)
 
 ///|
@@ -274,6 +279,8 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     herb_live: s.herb_live,
     bind_live: s.bind_live,
     drain_live: s.drain_live,
+    flash_live: s.flash_live,
+    flash: s.flash,
     bind: s.bind,
     bind_src: s.bind_src,
     hp_live: s.hp_live,
@@ -568,6 +575,7 @@ fn mean_cache_key(
   mv : @model.Move,
   stage : Int,
   atk_burn : Int,
+  atk_flash : Int,
 ) -> DoubleMeanKey {
   let ap = atk.pokemon
   let dp = def.pokemon
@@ -622,6 +630,7 @@ fn mean_cache_key(
     mv_pri: mv.priority,
     atk_stage: stage,
     atk_burn,
+    atk_flash,
   }
 }
 
@@ -697,8 +706,9 @@ fn cached_hit(
   mv : @model.Move,
   stage : Int,
   atk_burn : Bool,
+  atk_flash? : Int = 0,
 ) -> DoubleCachedHit {
-  let key = mean_cache_key(atk, def, mv, stage, burn_bit(atk_burn))
+  let key = mean_cache_key(atk, def, mv, stage, burn_bit(atk_burn), atk_flash)
   match cache.dmg.get(key) {
     Some(v) => v
     None => {
@@ -717,8 +727,9 @@ fn cached_move_mean(
   mv : @model.Move,
   stage? : Int = 0,
   atk_burn? : Bool = false,
+  atk_flash? : Int = 0,
 ) -> Int {
-  cached_hit(cache, atk, def, mv, stage, atk_burn).dmg
+  cached_hit(cache, atk, def, mv, stage, atk_burn, atk_flash~).dmg
 }
 
 ///|
@@ -735,6 +746,7 @@ fn cached_secondary_p(
 
 ///|
 /// `board_live = 0` のときは既存キャッシュだけを見る。
+/// `flash_live = 0` のときは攻撃側を書き換えず、キャッシュの炎ビットも 0。
 fn parts_for(
   cache : DoubleEvalCache,
   state : DoubleFieldHp,
@@ -743,12 +755,15 @@ fn parts_for(
   mv : @model.Move,
   stage : Int,
   atk_burn : Bool,
+  atk_slot? : Int = -1,
 ) -> DoubleCachedHit {
+  let (atk2, bit) = flash_calc_attacker(state, atk, mv, atk_slot)
   if state.board_live == 0 {
-    cached_hit(cache, atk, def, mv, stage, atk_burn)
+    cached_hit(cache, atk2, def, mv, stage, atk_burn, atk_flash=bit)
   } else {
     board_cached_hit(
-      cache, atk, def, mv, stage, atk_burn, state.weather, state.field,
+      cache, atk2, def, mv, stage, atk_burn, state.weather, state.field,
+      atk_flash=bit,
     )
   }
 }
@@ -901,19 +916,27 @@ fn apply_hit(
   } else {
     mv
   }
-  let def = defender_for_draw_break(
-    atk, defender_of(s, target, my, opp), boosted, s.drain_live,
+  let def = defender_for_flash_break(
+    s,
+    atk,
+    defender_for_draw_break(
+      atk, defender_of(s, target, my, opp), boosted, s.drain_live,
+    ),
+    boosted,
   )
   let stage = stage_for_move(boosted, read_ranks(s, slot_index(origin)))
   let burned = is_burned(status_at(s, origin))
+  let atk_slot = slot_index(origin)
   match double_guard_hit(s, actor, target, mv, atk.ability) {
     GuardThrough => {
-      let dmg = parts_for(cache, s, atk, def, boosted, stage, burned).dmg
+      let dmg = parts_for(
+        cache, s, atk, def, boosted, stage, burned, atk_slot~,
+      ).dmg
       inflict(s, target, dmg)
     }
     GuardQuarter => {
       let dmg = @damage.round5(
-        parts_for(cache, s, atk, def, boosted, stage, burned).dmg,
+        parts_for(cache, s, atk, def, boosted, stage, burned, atk_slot~).dmg,
         1024,
       )
       inflict(s, target, dmg)
@@ -1014,6 +1037,10 @@ fn land_and_continue(
     raise_rod_spa(state, target, my, opp)
     return next(state, dealt, landed)
   }
+  if flash_nullifies(state, actor, target, my, opp) {
+    light_flash(state, target)
+    return next(state, dealt, landed)
+  }
   on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)
   let lost = if before > after { before - after } else { 0 }
@@ -1041,7 +1068,9 @@ fn land_and_continue(
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
   let burned = is_burned(status_at(state, origin))
   let secondary_p = if mv.power > 0 {
-    parts_for(cache, state, atk, def, boosted, stage, burned).status_p
+    parts_for(
+      cache, state, atk, def, boosted, stage, burned, atk_slot=slot_index(origin),
+    ).status_p
   } else {
     1.0
   }
@@ -1126,7 +1155,8 @@ fn resolve_one_hit(
     100
   }
   let target = pending[hit_idx]
-  let p = if rod_nullifies(state, actor, target, my, opp) {
+  let p = if rod_nullifies(state, actor, target, my, opp) ||
+    flash_nullifies(state, actor, target, my, opp) {
     1.0
   } else {
     hit_probability(acc)
@@ -1641,6 +1671,8 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     herb_live: roster_stat_herb_live(my, opp),
     bind_live: v130.bind,
     drain_live: roster_drain_live(my, opp),
+    flash_live: roster_flash_live(my, opp),
+    flash: 0,
     bind: 0,
     bind_src: 0,
     hp_live: v130.hp,

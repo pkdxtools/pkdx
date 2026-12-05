@@ -50,6 +50,7 @@
 /// バインド・タイプ変更・HP 比例威力は `bind_live` / `type_live` / `hp_live` が
 /// 0 のメモでは `bn` `bs` `ty` が 0 のまま。確率つき能力変化は `stat_live = 0`
 /// のとき枝を分けない。よびみずは `drain_live = 0` のとき判定しない。
+/// もらいびは `flash_live = 0` のとき判定しない。状態ビットはメモキーに入れる。
 /// 入れないもの:
 /// 命中・回避ランク、
 /// てんのめぐみ（tokusei に無い）、接触特性、
@@ -107,6 +108,7 @@ priv struct DoubleDpKey {
   bn : Int
   bs : Int
   ty : Int
+  ff : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -187,6 +189,7 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     bn: s.bind,
     bs: s.bind_src,
     ty: s.type_lock,
+    ff: s.flash,
     turns,
   }
 }
@@ -236,6 +239,8 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     herb_live: s.herb_live,
     bind_live: s.bind_live,
     drain_live: s.drain_live,
+    flash_live: s.flash_live,
+    flash: s.flash,
     bind: s.bind,
     bind_src: s.bind_src,
     hp_live: s.hp_live,
@@ -247,6 +252,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
   for i in 0..<n {
     if at_or0(s.pos, i) != at_or0(pos, i) {
       reset_status_on_switch_out(next, i, at_or0(s.pos, i))
+      clear_flash_slot(next, i)
       clear_volatile_on_leave(next, i, at_or0(s.pos, i))
       clear_bind_on_leave(next, i, at_or0(s.pos, i))
       clear_type_on_leave(next, i)
@@ -440,11 +446,32 @@ fn prune_mean(
   stage : Int,
   weather : @model.Weather,
   field : @model.Field,
+  flash_lit? : Int = -1,
 ) -> Int {
-  if weather == @model.Weather::None && field == @model.Field::None {
-    cached_move_mean(cache, atk, foe, mv, stage=stage)
+  let (atk2, foe2, bit) = if flash_lit < 0 {
+    (atk, foe, 0)
   } else {
-    board_cached_hit(cache, atk, foe, mv, stage, false, weather, field).dmg
+    let lit = flash_lit == 1
+    let broken = if foe.ability == "もらいび" &&
+      is_mold_breaker_ability(atk.ability) &&
+      !@damage.is_absorb_non_foe_target_move(mv.name) &&
+      @damage.resolve_effective_move_type(mv, weather, atk.ability) == "ほのお" {
+      { ..foe, ability: "" }
+    } else {
+      foe
+    }
+    (
+      attacker_for_flash_fire(atk, mv, weather, lit),
+      broken,
+      if lit { 1 } else { 0 },
+    )
+  }
+  if weather == @model.Weather::None && field == @model.Field::None {
+    cached_move_mean(cache, atk2, foe2, mv, stage=stage, atk_flash=bit)
+  } else {
+    board_cached_hit(
+      cache, atk2, foe2, mv, stage, false, weather, field, atk_flash=bit,
+    ).dmg
   }
 }
 
@@ -457,11 +484,14 @@ fn max_vs(
   ranks : Array[Int],
   weather? : @model.Weather = @model.Weather::None,
   field? : @model.Field = @model.Field::None,
+  flash_lit? : Int = -1,
 ) -> Int {
   let stage = stage_for_move(mv, ranks)
   let mut best = 0
   for foe in foes {
-    let d = prune_mean(cache, atk, foe, mv, stage, weather, field)
+    let d = prune_mean(
+      cache, atk, foe, mv, stage, weather, field, flash_lit~,
+    )
     if d > best {
       best = d
     }
@@ -481,13 +511,14 @@ fn damages_cover(
   ranks : Array[Int],
   weather? : @model.Weather = @model.Weather::None,
   field? : @model.Field = @model.Field::None,
+  flash_lit? : Int = -1,
 ) -> Int {
   let sa = stage_for_move(a, ranks)
   let sb = stage_for_move(b, ranks)
   let mut strict = false
   for foe in foes {
-    let da = prune_mean(cache, atk, foe, a, sa, weather, field)
-    let db = prune_mean(cache, atk, foe, b, sb, weather, field)
+    let da = prune_mean(cache, atk, foe, a, sa, weather, field, flash_lit~)
+    let db = prune_mean(cache, atk, foe, b, sb, weather, field, flash_lit~)
     if da < db {
       return -1
     }
@@ -497,8 +528,8 @@ fn damages_cover(
   }
   if !foe_only {
     for ally in allies {
-      let da = prune_mean(cache, atk, ally, a, sa, weather, field)
-      let db = prune_mean(cache, atk, ally, b, sb, weather, field)
+      let da = prune_mean(cache, atk, ally, a, sa, weather, field, flash_lit~)
+      let db = prune_mean(cache, atk, ally, b, sb, weather, field, flash_lit~)
       if da > db {
         return -1
       }
@@ -535,6 +566,7 @@ fn prune_slot_actions(
   ranks? : Array[Int] = [],
   weather? : @model.Weather = @model.Weather::None,
   field? : @model.Field = @model.Field::None,
+  flash_lit? : Int = -1,
 ) -> Array[@doubles.DoubleAction] {
   let n = actions.length()
   if n == 0 {
@@ -548,7 +580,7 @@ fn prune_slot_actions(
       None => ()
       Some(mv) =>
         if foe_only_code(action_code_of(targets, actions[i])) &&
-          max_vs(cache, view, mv, foes, ranks, weather~, field~) > 0 {
+          max_vs(cache, view, mv, foes, ranks, weather~, field~, flash_lit~) > 0 {
           any_safe = true
         }
     }
@@ -574,7 +606,7 @@ fn prune_slot_actions(
             let blank = !is_keep &&
               (mv.category == @model.Status ||
                 (foe_only_code(code) &&
-                  max_vs(cache, view, mv, foes, ranks, weather~, field~) == 0))
+                  max_vs(cache, view, mv, foes, ranks, weather~, field~, flash_lit~) == 0))
             if blank {
               let mega = action_declares_mega(actions[i])
               let kept = if mega { kept_mega } else { kept_plain }
@@ -650,7 +682,7 @@ fn prune_slot_actions(
                   chosen_index_of(actions[k]) == chosen_i {
                   let rel = damages_cover(
                     cache, view_i, mk, mi, foes, allies, true, ranks, weather~,
-                    field~,
+                    field~, flash_lit~,
                   )
                   let same = same_status_effect(mk, mi)
                   let covered = secondary_covered_by(mk, mi) &&
@@ -788,6 +820,11 @@ fn prune_one_slot(
   } else {
     living_battle_mons(state, false, state.opp_hp, my, opp)
   }
+  let flash_lit = if state.flash_live == 0 {
+    -1
+  } else {
+    flag_at(state.flash, slot_index(slot))
+  }
   if state.board_live == 0 {
     prune_slot_actions(
       cache,
@@ -798,6 +835,7 @@ fn prune_one_slot(
       allies,
       leaf,
       ranks=read_ranks(state, slot_index(slot)),
+      flash_lit~,
     )
   } else {
     prune_slot_actions(
@@ -811,6 +849,7 @@ fn prune_one_slot(
       ranks=read_ranks(state, slot_index(slot)),
       weather=state.weather,
       field=state.field,
+      flash_lit~,
     )
   }
 }

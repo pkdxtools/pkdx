@@ -261,10 +261,11 @@ fn slot_score(
     cache,
     state,
     atk,
-    def,
+    defender_for_flash_break(state, atk, def, mv_hit),
     mv_hit,
     stage_for_move(mv, read_ranks(state, slot_index(actor))),
     false,
+    atk_slot=slot_index(actor),
   ).dmg
   let ratio = dmg.to_double() / max_hp.to_double()
   if foe_of(actor, slot) {
@@ -819,6 +820,10 @@ fn rollout_land(
     raise_rod_spa(state, target, my, opp)
     return (0, false)
   }
+  if flash_nullifies(state, actor, target, my, opp) {
+    light_flash(state, target)
+    return (0, false)
+  }
   on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)
   let lost = if before > after { before - after } else { 0 }
@@ -846,7 +851,9 @@ fn rollout_land(
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
   let burned = is_burned(status_at(state, origin))
   let secondary_p = if mv.power > 0 {
-    parts_for(cache, state, atk, def, boosted, stage, burned).status_p
+    parts_for(
+      cache, state, atk, def, boosted, stage, burned, atk_slot=slot_index(origin),
+    ).status_p
   } else {
     1.0
   }
@@ -1004,7 +1011,8 @@ fn resolve_actor_sampled(
     Miss => ()
     All(slots) =>
       for slot in slots {
-        let p_hit = if rod_nullifies(state, actor, slot, my, opp) {
+        let p_hit = if rod_nullifies(state, actor, slot, my, opp) ||
+          flash_nullifies(state, actor, slot, my, opp) {
           1.0
         } else {
           p
@@ -1023,7 +1031,8 @@ fn resolve_actor_sampled(
       let n = cands.length()
       if n > 0 {
         let slot = cands[rng.int(limit=n)]
-        let p_hit = if rod_nullifies(state, actor, slot, my, opp) {
+        let p_hit = if rod_nullifies(state, actor, slot, my, opp) ||
+          flash_nullifies(state, actor, slot, my, opp) {
           1.0
         } else {
           p

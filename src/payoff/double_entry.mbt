@@ -466,6 +466,127 @@ fn electric_now(atk : Combatant, mv : @model.Move) -> Bool {
 }
 
 ///|
+/// もらいびが先発にも控えにも、メガ後にも無いとき 0。
+fn roster_flash_live(my : Array[Combatant], opp : Array[Combatant]) -> Int {
+  fn side(team : Array[Combatant]) -> Bool {
+    for mon in team {
+      if mon.ability == "もらいび" {
+        return true
+      }
+      match mon.mega_form {
+        Some(form) =>
+          if form.ability == "もらいび" {
+            return true
+          }
+        None => ()
+      }
+    }
+    false
+  }
+
+  if side(my) || side(opp) { 1 } else { 0 }
+}
+
+///|
+/// 攻撃側のダメージ計算。`flash_live = 0` かスロット不明なら引数のまま。
+/// 未発動のもらいびの炎技は能力名を外し、キャッシュビットは 0。発動中は 1。
+fn flash_calc_attacker(
+  state : DoubleFieldHp,
+  atk : Combatant,
+  mv : @model.Move,
+  slot : Int,
+) -> (Combatant, Int) {
+  if state.flash_live == 0 || slot < 0 {
+    return (atk, 0)
+  }
+  let lit = flag_at(state.flash, slot) == 1
+  (attacker_for_flash_fire(atk, mv, state.weather, lit), if lit { 1 } else { 0 })
+}
+
+///|
+fn light_flash(state : DoubleFieldHp, slot : @doubles.DoubleSlot) -> Unit {
+  if state.flash_live == 0 {
+    return
+  }
+  state.flash = with_flag(state.flash, slot_index(slot), true)
+}
+
+///|
+fn clear_flash_slot(state : DoubleFieldHp, idx : Int) -> Unit {
+  if state.flash_live == 0 || state.flash == 0 {
+    return
+  }
+  state.flash = with_flag(state.flash, idx, false)
+}
+
+///|
+fn swap_flash_slots(state : DoubleFieldHp, i : Int, j : Int) -> Unit {
+  if state.flash_live == 0 || state.flash == 0 {
+    return
+  }
+  let a = flag_at(state.flash, i) == 1
+  let b = flag_at(state.flash, j) == 1
+  if a != b {
+    state.flash = with_flag(with_flag(state.flash, i, b), j, a)
+  }
+}
+
+///|
+fn fire_now(state : DoubleFieldHp, atk : Combatant, mv : @model.Move) -> Bool {
+  @damage.resolve_effective_move_type(mv, state.weather, atk.ability) == "ほのお"
+}
+
+///|
+/// 当たったもらいびを無効にする。引き寄せない。特攻は上げない。
+/// `flash_live = 0` では能力名もタイプも見ない。
+fn flash_nullifies(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  target : @doubles.DoubleSlot,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Bool {
+  if state.flash_live == 0 || hp_at(state, target) <= 0 {
+    return false
+  }
+  if slot_index(live_slot(state, actor)) == slot_index(target) {
+    return false
+  }
+  let def = defender_of(state, target, my, opp)
+  if def.ability != "もらいび" {
+    return false
+  }
+  let atk = battle_mon(state, actor.is_me, actor.squad, my, opp)
+  if is_mold_breaker_ability(atk.ability) {
+    return false
+  }
+  match move_of_actor(actor, my, opp) {
+    None => false
+    Some(mv) =>
+      !@damage.is_absorb_non_foe_target_move(mv.name) && fire_now(state, atk, mv)
+  }
+}
+
+///|
+/// かたやぶりのほのおは、ダメージ計算の特性無効を外す。状態は付けない。
+fn defender_for_flash_break(
+  state : DoubleFieldHp,
+  atk : Combatant,
+  def : Combatant,
+  mv : @model.Move,
+) -> Combatant {
+  if state.flash_live == 0 ||
+    def.ability != "もらいび" ||
+    !is_mold_breaker_ability(atk.ability) {
+    return def
+  }
+  if @damage.is_absorb_non_foe_target_move(mv.name) || !fire_now(state, atk, mv) {
+    return def
+  }
+  { ..def, ability: "" }
+}
+
+///|
 fn roster_drain_live(my : Array[Combatant], opp : Array[Combatant]) -> Int {
   fn side(team : Array[Combatant]) -> Bool {
     for mon in team {

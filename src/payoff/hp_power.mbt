@@ -40,7 +40,7 @@ fn hp_power_kind(name : String) -> Int {
 fn note_v130_move(mv : @model.Move, acc : RosterV130) -> RosterV130 {
   let hp = if acc.hp != 0 || hp_power_kind(mv.name) == 0 { acc.hp } else { 1 }
   let bind = if acc.bind != 0 || !move_binds(mv.name) { acc.bind } else { 1 }
-  let stat = if acc.stat != 0 || chance_stat_of(mv.name) is None {
+  let stat = if acc.stat != 0 || chance_stat_spec(mv.name) is None {
     acc.stat
   } else {
     1

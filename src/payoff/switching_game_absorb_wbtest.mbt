@@ -4,7 +4,7 @@
 ///
 /// - ちくでん / ちょすい / かんそうはだ (みず): 最大 HP の 1/4 を回復 (上限で頭打ち)
 /// - でんきエンジン: 素早さ +1 (上限 +6)
-/// - ひらいしん: 特攻 +1。シングルなので引き寄せはしない
+/// - ひらいしん / よびみず: 特攻 +1。シングルなので引き寄せはしない
 /// - もらいび: 無効にし、生存中の holder の slot をもらいび状態にする。威力 1.5 は別テスト
 /// - 自分・味方・フィールド・相手側の技は吸収しない
 /// - サンダーダイブ は吸収したうえで崩れる (onTryHit の null は MoveFail)
@@ -436,4 +436,146 @@ test "出ていくひらいしんは交代先へのかみなりの外れを消�
   }
   assert_true(saw_hit)
   assert_true(saw_miss)
+}
+
+///|
+test "よびみず: みず技で特攻+1、HPは変わらない" {
+  let s = ab_leaf("よびみず", ab_surf(), 100, 200, 80)
+  @debug.assert_eq(s.opp_ranks[2], 1)
+  @debug.assert_eq(s.opp_ranks[0], 0)
+  @debug.assert_eq(s.my_ranks[2], 0)
+  @debug.assert_eq(s.opp_hps[0], 100)
+}
+
+///|
+test "よびみず: ねっとうはやけどさせず特攻+1" {
+  let scald = mk_move(
+    "ねっとう",
+    "みず",
+    @model.Special,
+    80,
+    status_effect=Some((@model.BurnKind, 100)),
+  )
+  let s = ab_leaf("よびみず", scald, 100, 200, 40)
+  @debug.assert_eq(s.opp_status[0], @model.None)
+  @debug.assert_eq(s.opp_ranks[2], 1)
+  @debug.assert_eq(s.opp_hps[0], 100)
+}
+
+///|
+test "よびみず: 特攻+6でも吸収は起きるがランクは+6のまま" {
+  let s = ab_leaf(
+    "よびみず",
+    ab_surf(),
+    100,
+    200,
+    80,
+    opp_ranks=[0, 0, 6, 0, 0],
+  )
+  @debug.assert_eq(s.opp_ranks[2], 6)
+  @debug.assert_eq(s.opp_hps[0], 100)
+}
+
+///|
+test "よびみず: 瀕死は特攻を上げない" {
+  let s = ab_leaf("よびみず", ab_surf(), 0, 200, 80)
+  @debug.assert_eq(s.opp_ranks[2], 0)
+  @debug.assert_eq(s.opp_hps[0], 0)
+}
+
+///|
+test "よびみず: あまごいは吸収せず天候を変える" {
+  let rain = mk_move(
+    "あまごい",
+    "みず",
+    @model.Status,
+    0,
+    weather_set=Some(@model.Weather::Rain),
+  )
+  let s = ab_leaf("よびみず", rain, 100, 200, 0)
+  @debug.assert_eq(s.opp_ranks[2], 0)
+  @debug.assert_eq(s.weather, @model.Weather::Rain)
+}
+
+///|
+test "よびみず: かたやぶりは吸収も特攻上昇もしない" {
+  let surf = ab_surf()
+  let outs = crash_leg(
+    ab_user(surf, 200, ability="かたやぶり"),
+    ab_holder("よびみず", 200),
+    surf,
+    200,
+  )
+  @debug.assert_eq(outs.length(), 1)
+  assert_true(outs[0].1.opp_hps[0] < 200)
+  @debug.assert_eq(outs[0].1.opp_ranks[2], 0)
+  let plain = crash_leg(ab_user(surf, 200), ab_holder("よびみず", 200), surf, 200)
+  @debug.assert_eq(plain.length(), 1)
+  @debug.assert_eq(plain[0].1.opp_hps[0], 200)
+  @debug.assert_eq(plain[0].1.opp_ranks[2], 1)
+}
+
+///|
+test "交代先のよびみずはなみのりを外れ前に吸収して特攻+1する" {
+  let surf = ab_surf()
+  let mine = [crash_mon("Surf", [surf], 200, spe=120)]
+  let leaving = crash_mon("Out", [ab_splash()], 200, spe=100)
+  let incoming = crash_mon("In", [ab_splash()], 200, spe=70, ability="よびみず")
+  let outs = ab_turn(mine, [leaving, incoming], Switch(1), [80, 80])
+  @debug.assert_eq(outs.length(), 1)
+  assert_true(ab_near(outs[0].0, 1.0))
+  @debug.assert_eq(outs[0].1.opp_active, 1)
+  @debug.assert_eq(outs[0].1.opp_ranks[2], 1)
+  @debug.assert_eq(outs[0].1.opp_hps[1], 80)
+}
+
+///|
+test "出ていくよびみずは交代先へのなみのりの外れを消さない" {
+  let surf = ab_surf()
+  let mine = [crash_mon("Surf", [surf], 200, spe=120)]
+  let leaving = crash_mon("Out", [ab_splash()], 200, spe=100, ability="よびみず")
+  let incoming = crash_mon("In", [ab_splash()], 200, spe=70)
+  let outs = ab_turn(mine, [leaving, incoming], Switch(1), [80, 80])
+  let mut saw_hit = false
+  let mut saw_miss = false
+  for o in outs {
+    let (p, s) = o
+    @debug.assert_eq(s.opp_active, 1)
+    @debug.assert_eq(s.opp_ranks[2], 0)
+    if ab_near(p, 0.8) {
+      saw_hit = true
+      assert_true(s.opp_hps[1] < 80)
+    } else if ab_near(p, 0.2) {
+      saw_miss = true
+      @debug.assert_eq(s.opp_hps[1], 80)
+    }
+  }
+  assert_true(saw_hit)
+  assert_true(saw_miss)
+}
+
+///|
+test "ものまねハーブ: よびみずの特攻+1をコピーし、あまのじゃくは反転する" {
+  let surf = ab_surf()
+  let state = { ..im_state(my_hps=[200], opp_hps=[100]), stat_herb_live: 1 }
+  let atk = {
+    ..ab_user(surf, 200, ability="あまのじゃく"),
+    item: "ものまねハーブ",
+  }
+  let outs = apply_damage_variants_fanout(
+    state,
+    [{ probability: 1.0, mean_damage: 40, hits_count: 1, hit_steps: [] }],
+    attacker_is_me=true,
+    attacker_active=0,
+    defender_active=0,
+    attacker_move=surf,
+    attacker_team=[atk],
+    defender_team=[ab_holder("よびみず", 200)],
+    pre_dmg_defender_hp=100,
+  )
+  @debug.assert_eq(outs.length(), 1)
+  @debug.assert_eq(outs[0].1.opp_ranks[2], 1)
+  @debug.assert_eq(outs[0].1.my_ranks[2], -1)
+  @debug.assert_eq(outs[0].1.my_item_consumed[0], true)
+  @debug.assert_eq(outs[0].1.opp_hps[0], 100)
 }

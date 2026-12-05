@@ -942,7 +942,7 @@ fn team_apply_post_hit(
   let before_atk = stage_snapshot(herb_live, attacker_ranks)
   let before_def = stage_snapshot(herb_live, defender_ranks)
   // 吸収 (そうしょく / ちくでん / ちょすい / かんそうはだ / でんきエンジン /
-  // ひらいしん / もらいび): 技は当たらない。防御側のランク上昇と 1/4 回復だけ行い、
+  // ひらいしん / よびみず / もらいび): 技は当たらない。防御側のランク上昇と 1/4 回復だけ行い、
   // 以降の効果 (stat_effects / recoil / 回復 / 寄生 / ねがいごと / self_ko / recharge)
   // は起きない。崩れは呼び出し側が `res_immune` で先に適用する (ダメージ技は
   // `check_def_immunity` で immune)。Protean の記録は呼び出し側 (DP と同じ)。
@@ -960,10 +960,7 @@ fn team_apply_post_hit(
     if defender_hps[defender_active] > 0 {
       match ability_absorb_boost(absorb_ability) {
         Some((stat, delta)) =>
-          defender_ranks[stat] = clamp_rank_for(
-            absorb_ability,
-            defender_ranks[stat] + delta,
-          )
+          apply_self_stage_delta(defender_ranks, absorb_ability, stat, delta)
         None => ()
       }
       if absorb_ability == "もらいび" &&

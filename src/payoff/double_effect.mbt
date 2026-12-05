@@ -507,7 +507,9 @@ fn flinch_p_now(
   }
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
   let burned = is_burned(status_at(state, origin))
-  let p = parts_for(cache, state, atk, def, boosted, stage, burned).flinch_p
+  let p = parts_for(
+    cache, state, atk, def, boosted, stage, burned, atk_slot=slot_index(origin),
+  ).flinch_p
   if p <= 0.0 {
     0.0
   } else if p >= 1.0 {

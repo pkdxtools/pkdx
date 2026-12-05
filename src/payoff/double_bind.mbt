@@ -362,33 +362,38 @@ fn apply_double_chance_stat(
   my : Array[Combatant],
   opp : Array[Combatant],
 ) -> Bool {
-  if state.stat_live == 0 || lost <= 0 || hp_at(state, target) <= 0 {
+  if state.stat_live == 0 || lost <= 0 {
     return false
   }
-  match chance_stat_of(mv.name) {
+  match chance_stat_spec(mv.name) {
     None => false
-    Some((stat, delta)) => {
+    Some((_, tgt, pairs)) => {
       if ability_strips_secondaries(atk.ability) {
         return false
       }
+      let self_boost = tgt == 0
+      let slot = if self_boost { live_slot(state, actor) } else { target }
+      if hp_at(state, slot) <= 0 {
+        return false
+      }
       let seen = defender_for_mold_breaker(atk, def)
-      if ability_blocks_secondary(seen.ability) {
+      if !self_boost && ability_blocks_secondary(seen.ability) {
         return false
       }
-      let idx = slot_index(target)
-      if flower_veil_blocks(state, idx, seen, my, opp) {
+      let idx = slot_index(slot)
+      if !self_boost && flower_veil_blocks(state, idx, seen, my, opp) {
         return false
       }
+      let holder = if self_boost { atk } else { seen }
       let before = rank_before(state, idx)
       let ranks = read_ranks(state, idx)
-      match chance_dropped_ranks(
-        ranks, stat, delta, seen.ability, seen.pokemon.type1, seen.pokemon.type2,
+      match chance_changed_ranks(
+        ranks, tgt, pairs, holder.ability, holder.pokemon.type1, holder.pokemon.type2,
       ) {
         None => false
         Some(next) => {
           write_ranks(state, idx, next)
           settle_double_slot(state, idx, before, my, opp)
-          let _ = actor
           true
         }
       }
@@ -410,7 +415,11 @@ fn branch_double_chance(
   branch_secondary : Bool,
   cont : (DoubleFieldHp) -> Double,
 ) -> Double {
-  if state.stat_live == 0 || chance_stat_of(mv.name) is None {
+  let chance = match chance_stat_spec(mv.name) {
+    Some((c, _, _)) => c
+    None => 0
+  }
+  if state.stat_live == 0 || chance <= 0 {
     return cont(state)
   }
   if !branch_secondary {
@@ -420,7 +429,8 @@ fn branch_double_chance(
   if !apply_double_chance_stat(yes, actor, target, mv, atk, def, lost, my, opp) {
     return cont(state)
   }
-  0.5 * cont(yes) + 0.5 * cont(state)
+  let p = chance.to_double() / 100.0
+  p * cont(yes) + (1.0 - p) * cont(state)
 }
 
 ///|
@@ -473,7 +483,11 @@ fn sample_bind_stat(
     }
     put_double_bind(state, target, actor, turns)
   }
-  if state.stat_live != 0 && chance_stat_of(mv.name) is Some(_) && rng.int(limit=2) == 0 {
+  let chance = match chance_stat_spec(mv.name) {
+    Some((c, _, _)) => c
+    None => 0
+  }
+  if state.stat_live != 0 && chance > 0 && rng.int(limit=100) < chance {
     let _ = apply_double_chance_stat(
       state, actor, target, mv, atk, def, lost, my, opp,
     )

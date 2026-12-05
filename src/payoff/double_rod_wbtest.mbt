@@ -1,5 +1,5 @@
 ///|
-/// ひらいしん。よびみずはシャリタツの特性だが、引きつけは未接続なのでみず単体は寄せない。
+/// ひらいしんとよびみず。範囲は寄せない。よびみずがいない入力は drain_live = 0。
 
 fn drd_bolt() -> @model.Move {
   mk_move("１０まんボルト", "でんき", @model.Special, 90)
@@ -800,19 +800,83 @@ test "an absorbed hit deals no recoil and does not count as landing" {
 }
 
 ///|
-test "water moves are not drawn; storm drain is absent from tokusei" {
-  let pump = mk_move("ハイドロポンプ", "みず", @model.Special, 110)
+test "storm drain draws a single-target water move and raises spa" {
+  let pump = mk_move(
+    "ハイドロポンプ",
+    "みず",
+    @model.Special,
+    110,
+    status_effect=Some((@model.BurnKind, 100)),
+  )
   let drain = de_mon(
     "Drain", "みず", 200, 40, 80, 80, 80, 100, de_splash(), ability="よびみず",
   )
   let ally = de_mon("Ally", "ノーマル", 220, 40, 70, 40, 70, 20, de_splash())
   let foe = de_mon("Foe", "みず", 180, 40, 80, 150, 80, 40, pump)
+  let my = de_four(ally, drain, dg_dead(), dg_dead())
+  let opp = dg_side(foe)
+  assert_true(fresh_field(my, opp).drain_live == 1)
+  assert_true(
+    fresh_field(de_four(ally, ally, dg_dead(), dg_dead()), opp).drain_live == 0,
+  )
   let field = drd_turn(ally, drain, foe, @doubles.MyLeft, 0, None, None)
   let dmg = double_move_mean(foe, ally, pump)
   assert_true(dmg > 0)
-  assert_true(field.my_hp[0] == 220 - dmg)
+  assert_true(field.my_hp[0] == 220)
   assert_true(field.my_hp[1] == 200)
+  assert_true(status_at(field, @doubles.MyRight) == @model.None)
+  assert_true(drd_spa(field, 1) == 1)
+  assert_true(drd_spa(field, 0) == 0)
+}
+
+///|
+test "spread water is not redirected but nullifies storm drain" {
+  let surf = mk_move("なみのり", "みず", @model.Special, 90)
+  let drain = de_mon(
+    "Drain", "ノーマル", 240, 40, 90, 80, 90, 20, de_splash(), ability="よびみず",
+  )
+  let ally = de_mon("Ally", "ノーマル", 240, 40, 90, 40, 90, 20, de_splash())
+  let foe = de_mon("Foe", "ノーマル", 200, 40, 80, 150, 80, 80, surf)
+  let field = de_field(
+    de_four(drain, ally, dg_dead(), dg_dead()),
+    dg_side(foe),
+    [[7], [7], [7], [7]],
+    dg_targets([4]),
+    None,
+    None,
+    Some(@doubles.Use(0)),
+    None,
+  )
+  let on_ally = double_move_mean(foe, ally, surf)
+  assert_true(on_ally > 0)
+  assert_true(field.my_hp[0] == 240)
+  assert_true(field.my_hp[1] == 240 - on_ally)
+  assert_true(drd_spa(field, 0) == 1)
   assert_true(drd_spa(field, 1) == 0)
+}
+
+///|
+test "mold breaker ignores storm drain" {
+  let pump = mk_move("ハイドロポンプ", "みず", @model.Special, 110)
+  let drain = de_mon(
+    "Drain", "ノーマル", 230, 40, 80, 80, 80, 100, de_splash(), ability="よびみず",
+  )
+  let ally = de_mon("Ally", "ノーマル", 230, 40, 70, 40, 70, 20, de_splash())
+  let breaker = de_mon(
+    "Break", "ノーマル", 180, 40, 80, 160, 80, 50, pump, ability="かたやぶり",
+  )
+  let stolen = drd_turn(ally, drain, breaker, @doubles.MyLeft, 0, None, None)
+  let on_ally = double_move_mean(breaker, ally, pump)
+  assert_true(on_ally > 0)
+  assert_true(stolen.my_hp[0] == 230 - on_ally)
+  assert_true(stolen.my_hp[1] == 230)
+  assert_true(drd_spa(stolen, 1) == 0)
+  let direct = drd_turn(drain, dg_dead(), breaker, @doubles.MyLeft, 0, None, None)
+  let plain = { ..drain, ability: "" }
+  let on_drain = double_move_mean(breaker, plain, pump)
+  assert_true(on_drain > 0)
+  assert_true(direct.my_hp[0] == 230 - on_drain)
+  assert_true(drd_spa(direct, 0) == 0)
 }
 
 ///|

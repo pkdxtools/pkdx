@@ -360,9 +360,10 @@ fn board_cached_hit(
   atk_burn : Bool,
   weather : @model.Weather,
   field : @model.Field,
+  atk_flash? : Int = 0,
 ) -> DoubleCachedHit {
   let key : DoubleBoardKey = {
-    base: mean_cache_key(atk, def, mv, stage, burn_bit(atk_burn)),
+    base: mean_cache_key(atk, def, mv, stage, burn_bit(atk_burn), atk_flash),
     weather: weather_code(weather),
     field: field_code(field),
   }

@@ -33,8 +33,9 @@
 /// ランクはスロットの `[A, B, C, D, S]`。交代で 0 に戻してからいかくを掛ける。
 /// メモキーは 5 段階を 1 整数にパックし、未処理の登場フラグも入れる。
 ///
-/// ひらいしんの引きつけは下の `strike_with_draw`。よびみずは
-/// シャリタツの特性（本文はある）だが引きつけは未接続。スポットライトは available = 0。
+/// ひらいしんとよびみずの引きつけは下の `strike_with_draw`。
+/// よびみずは `drain_live = 0` のとき名前もタイプも見ない。
+/// スポットライトは available = 0。
 /// しろいハーブとものまねハーブは `double_herb.mbt`。技の能力ランク変化は `double_effect.mbt`。
 /// メガシンカではいかくを撃たない（`double_mega.mbt`）。
 /// 状態異常は `double_status.mbt`。
@@ -446,16 +447,164 @@ fn drawn_index(
 /// 無効にも特攻上昇にもしない。すじがねいり（`TOKUSEIINFO_SYN_242`
 /// 「技を引き受ける特性や技の影響を無視する」）は特性の寄せも、
 /// このゆびとまれ・いかりのこなも受けない。直接ひらいしんへ撃った技の
-/// 無効と特攻 +1 は残る。よびみずはシャリタツの特性だが引きつけは未接続。
-/// かがくへんかガス・アビリティシールドは tokusei に無い。スポットライトは available = 0。
+/// 無効と特攻 +1 は残る。よびみず（`TOKUSEIINFO_SYN_114`）は同じ文でみず技。
+/// 範囲は寄せず、当たった本人だけ無効にして特攻 +1。`drain_live = 0` では
+/// よびみずを見ない。かがくへんかガス・アビリティシールドは tokusei に無い。
+/// スポットライトは available = 0。
 fn ignores_move_draw(ability : String) -> Bool {
   ability == "すじがねいり"
 }
 
 ///|
+fn typed_now(atk : Combatant, mv : @model.Move, ty : String) -> Bool {
+  @damage.resolve_effective_move_type(mv, @model.Weather::None, atk.ability) == ty
+}
+
+///|
 fn electric_now(atk : Combatant, mv : @model.Move) -> Bool {
-  @damage.resolve_effective_move_type(mv, @model.Weather::None, atk.ability) ==
-  "でんき"
+  typed_now(atk, mv, "でんき")
+}
+
+///|
+/// もらいびが先発にも控えにも、メガ後にも無いとき 0。
+fn roster_flash_live(my : Array[Combatant], opp : Array[Combatant]) -> Int {
+  fn side(team : Array[Combatant]) -> Bool {
+    for mon in team {
+      if mon.ability == "もらいび" {
+        return true
+      }
+      match mon.mega_form {
+        Some(form) =>
+          if form.ability == "もらいび" {
+            return true
+          }
+        None => ()
+      }
+    }
+    false
+  }
+
+  if side(my) || side(opp) { 1 } else { 0 }
+}
+
+///|
+/// 攻撃側のダメージ計算。`flash_live = 0` かスロット不明なら引数のまま。
+/// 未発動のもらいびの炎技は能力名を外し、キャッシュビットは 0。発動中は 1。
+fn flash_calc_attacker(
+  state : DoubleFieldHp,
+  atk : Combatant,
+  mv : @model.Move,
+  slot : Int,
+) -> (Combatant, Int) {
+  if state.flash_live == 0 || slot < 0 {
+    return (atk, 0)
+  }
+  let lit = flag_at(state.flash, slot) == 1
+  (attacker_for_flash_fire(atk, mv, state.weather, lit), if lit { 1 } else { 0 })
+}
+
+///|
+fn light_flash(state : DoubleFieldHp, slot : @doubles.DoubleSlot) -> Unit {
+  if state.flash_live == 0 {
+    return
+  }
+  state.flash = with_flag(state.flash, slot_index(slot), true)
+}
+
+///|
+fn clear_flash_slot(state : DoubleFieldHp, idx : Int) -> Unit {
+  if state.flash_live == 0 || state.flash == 0 {
+    return
+  }
+  state.flash = with_flag(state.flash, idx, false)
+}
+
+///|
+fn swap_flash_slots(state : DoubleFieldHp, i : Int, j : Int) -> Unit {
+  if state.flash_live == 0 || state.flash == 0 {
+    return
+  }
+  let a = flag_at(state.flash, i) == 1
+  let b = flag_at(state.flash, j) == 1
+  if a != b {
+    state.flash = with_flag(with_flag(state.flash, i, b), j, a)
+  }
+}
+
+///|
+fn fire_now(state : DoubleFieldHp, atk : Combatant, mv : @model.Move) -> Bool {
+  @damage.resolve_effective_move_type(mv, state.weather, atk.ability) == "ほのお"
+}
+
+///|
+/// 当たったもらいびを無効にする。引き寄せない。特攻は上げない。
+/// `flash_live = 0` では能力名もタイプも見ない。
+fn flash_nullifies(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  target : @doubles.DoubleSlot,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Bool {
+  if state.flash_live == 0 || hp_at(state, target) <= 0 {
+    return false
+  }
+  if slot_index(live_slot(state, actor)) == slot_index(target) {
+    return false
+  }
+  let def = defender_of(state, target, my, opp)
+  if def.ability != "もらいび" {
+    return false
+  }
+  let atk = battle_mon(state, actor.is_me, actor.squad, my, opp)
+  if is_mold_breaker_ability(atk.ability) {
+    return false
+  }
+  match move_of_actor(actor, my, opp) {
+    None => false
+    Some(mv) =>
+      !@damage.is_absorb_non_foe_target_move(mv.name) && fire_now(state, atk, mv)
+  }
+}
+
+///|
+/// かたやぶりのほのおは、ダメージ計算の特性無効を外す。状態は付けない。
+fn defender_for_flash_break(
+  state : DoubleFieldHp,
+  atk : Combatant,
+  def : Combatant,
+  mv : @model.Move,
+) -> Combatant {
+  if state.flash_live == 0 ||
+    def.ability != "もらいび" ||
+    !is_mold_breaker_ability(atk.ability) {
+    return def
+  }
+  if @damage.is_absorb_non_foe_target_move(mv.name) || !fire_now(state, atk, mv) {
+    return def
+  }
+  { ..def, ability: "" }
+}
+
+///|
+fn roster_drain_live(my : Array[Combatant], opp : Array[Combatant]) -> Int {
+  fn side(team : Array[Combatant]) -> Bool {
+    for mon in team {
+      if mon.ability == "よびみず" {
+        return true
+      }
+      match mon.mega_form {
+        Some(form) =>
+          if form.ability == "よびみず" {
+            return true
+          }
+        None => ()
+      }
+    }
+    false
+  }
+
+  if side(my) || side(opp) { 1 } else { 0 }
 }
 
 ///|
@@ -492,12 +641,14 @@ fn strike_has_target(strike : DoubleStrike) -> Bool {
 }
 
 ///|
-/// 寄せ先のスロット。無ければ -1。
-fn rod_draw_index(
+/// 寄せ先のスロット。無ければ -1。ひらいしんとよびみずで共有する。
+fn absorb_draw_index(
   state : DoubleFieldHp,
   actor : DoubleActor,
   my : Array[Combatant],
   opp : Array[Combatant],
+  ability : String,
+  ty : String,
 ) -> Int {
   if !rod_redirects(actor.target_code) {
     return -1
@@ -509,7 +660,7 @@ fn rod_draw_index(
   match move_of_actor(actor, my, opp) {
     None => -1
     Some(mv) => {
-      if @damage.is_absorb_non_foe_target_move(mv.name) || !electric_now(atk, mv) {
+      if @damage.is_absorb_non_foe_target_move(mv.name) || !typed_now(atk, mv, ty) {
         return -1
       }
       let user = live_slot(state, actor)
@@ -524,7 +675,7 @@ fn rod_draw_index(
           continue
         }
         let mon = defender_of(state, holder, my, opp)
-        if mon.ability != "ひらいしん" {
+        if mon.ability != ability {
           continue
         }
         let spe = double_speed_now(state, holder, mon)
@@ -540,13 +691,38 @@ fn rod_draw_index(
 }
 
 ///|
+fn rod_draw_index(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Int {
+  absorb_draw_index(state, actor, my, opp, "ひらいしん", "でんき")
+}
+
+///|
+fn drain_draw_index(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Int {
+  if state.drain_live == 0 {
+    return -1
+  }
+  absorb_draw_index(state, actor, my, opp, "よびみず", "みず")
+}
+
+///|
 /// この着弾を無効にして特攻 +1 にするか。寄せと、範囲で本人に当たったとき。
-fn rod_nullifies(
+fn absorb_nullifies(
   state : DoubleFieldHp,
   actor : DoubleActor,
   target : @doubles.DoubleSlot,
   my : Array[Combatant],
   opp : Array[Combatant],
+  ability : String,
+  ty : String,
 ) -> Bool {
   if hp_at(state, target) <= 0 {
     return false
@@ -555,7 +731,7 @@ fn rod_nullifies(
     return false
   }
   let def = defender_of(state, target, my, opp)
-  if def.ability != "ひらいしん" {
+  if def.ability != ability {
     return false
   }
   let atk = battle_mon(state, actor.is_me, actor.squad, my, opp)
@@ -564,9 +740,23 @@ fn rod_nullifies(
   }
   match move_of_actor(actor, my, opp) {
     None => false
-    Some(mv) =>
-      !@damage.is_absorb_non_foe_target_move(mv.name) && electric_now(atk, mv)
+    Some(mv) => !@damage.is_absorb_non_foe_target_move(mv.name) && typed_now(atk, mv, ty)
   }
+}
+
+///|
+fn rod_nullifies(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  target : @doubles.DoubleSlot,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Bool {
+  if absorb_nullifies(state, actor, target, my, opp, "ひらいしん", "でんき") {
+    return true
+  }
+  state.drain_live != 0 &&
+  absorb_nullifies(state, actor, target, my, opp, "よびみず", "みず")
 }
 
 ///|
@@ -578,7 +768,7 @@ fn raise_rod_spa(
 ) -> Unit {
   let i = slot_index(target)
   let before = rank_before(state, i)
-  set_rank(state, i, 2, clamp_rank_for("ひらいしん", field_rank(state, i, 2) + 1))
+  set_rank(state, i, 2, clamp_stat_stage(field_rank(state, i, 2) + 1))
   settle_double_slot(state, i, before, my, opp)
 }
 
@@ -593,6 +783,29 @@ fn defender_for_electric_break(
     return def
   }
   if @damage.is_absorb_non_foe_target_move(mv.name) || !electric_now(atk, mv) {
+    return def
+  }
+  { ..def, ability: "" }
+}
+
+///|
+/// `drain_live = 0` のときはでんきだけ。よびみずはみず技のときだけ外す。
+fn defender_for_draw_break(
+  atk : Combatant,
+  def : Combatant,
+  mv : @model.Move,
+  drain_live : Int,
+) -> Combatant {
+  let broken = defender_for_electric_break(atk, def, mv)
+  if broken.ability != def.ability {
+    return broken
+  }
+  if drain_live == 0 ||
+    def.ability != "よびみず" ||
+    !is_mold_breaker_ability(atk.ability) {
+    return def
+  }
+  if @damage.is_absorb_non_foe_target_move(mv.name) || !typed_now(atk, mv, "みず") {
     return def
   }
   { ..def, ability: "" }
@@ -618,9 +831,13 @@ fn strike_with_draw(
     return base
   }
   let rod = rod_draw_index(state, actor, my, opp)
-  if rod < 0 {
+  if rod >= 0 {
+    return All([slot_of_index(rod)])
+  }
+  let drain = drain_draw_index(state, actor, my, opp)
+  if drain < 0 {
     base
   } else {
-    All([slot_of_index(rod)])
+    All([slot_of_index(drain)])
   }
 }

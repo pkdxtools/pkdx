@@ -162,6 +162,7 @@ fn set_slot_squad(s : DoubleFieldHp, idx : Int, squad : Int) -> Unit {
     return
   }
   clear_volatile_on_leave(s, idx, s.pos[idx])
+  clear_flash_slot(s, idx)
   clear_bind_on_leave(s, idx, s.pos[idx])
   clear_type_on_leave(s, idx)
   reset_status_on_switch_out(s, idx, s.pos[idx])
@@ -578,6 +579,7 @@ fn swap_allies(state : DoubleFieldHp, slot : @doubles.DoubleSlot) -> Bool {
   retarget_draw_index(state.follow, i, j)
   retarget_draw_index(state.rage, i, j)
   swap_volatile_slots(state, i, j)
+  swap_flash_slots(state, i, j)
   swap_bind_and_type(state, i, j)
   true
 }

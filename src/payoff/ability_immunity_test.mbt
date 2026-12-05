@@ -477,7 +477,7 @@ test "ability_absorb_boost: そうしょくは A+1、ひらいしんは C+1、�
   @debug.assert_eq(@payoff.ability_absorb_boost("ちょすい"), None)
   @debug.assert_eq(@payoff.ability_absorb_boost("ちくでん"), None)
   @debug.assert_eq(@payoff.ability_absorb_boost("もらいび"), None)
-  @debug.assert_eq(@payoff.ability_absorb_boost("よびみず"), None)
+  @debug.assert_eq(@payoff.ability_absorb_boost("よびみず"), Some((2, 1)))
   @debug.assert_eq(@payoff.ability_absorb_boost("クリアボディ"), None)
   @debug.assert_eq(@payoff.ability_absorb_boost(""), None)
 }
@@ -535,9 +535,11 @@ test "ability_absorbs_move: 吸収特性は自分のタイプだけを吸収す�
   @debug.assert_eq(@payoff.ability_absorbs_move("かんそうはだ", "かえんほうしゃ", "ほのお"), false)
   @debug.assert_eq(@payoff.ability_absorbs_move("もらいび", "おにび", "ほのお"), true)
   @debug.assert_eq(@payoff.ability_absorbs_move("もらいび", "１０まんボルト", "でんき"), false)
-  // ふゆう はダメージ無効の既存経路。よびみず はシャリタツの特性だが吸収は未接続。
+  // ふゆう はダメージ無効の既存経路。よびみずはみずを吸収して特攻 +1。
   @debug.assert_eq(@payoff.ability_absorbs_move("ふゆう", "じしん", "じめん"), false)
-  @debug.assert_eq(@payoff.ability_absorbs_move("よびみず", "なみのり", "みず"), false)
+  @debug.assert_eq(@payoff.ability_absorbs_move("よびみず", "なみのり", "みず"), true)
+  @debug.assert_eq(@payoff.ability_absorbs_move("よびみず", "あまごい", "みず"), false)
+  @debug.assert_eq(@payoff.ability_absorbs_move("よびみず", "１０まんボルト", "でんき"), false)
 }
 
 ///|
@@ -575,6 +577,7 @@ test "ability_tracks_full_stages: まけんき / かちき / 吸収のランク�
   @debug.assert_eq(@payoff.ability_tracks_full_stages("かちき"), true)
   @debug.assert_eq(@payoff.ability_tracks_full_stages("そうしょく"), true)
   @debug.assert_eq(@payoff.ability_tracks_full_stages("ひらいしん"), true)
+  @debug.assert_eq(@payoff.ability_tracks_full_stages("よびみず"), true)
   @debug.assert_eq(@payoff.ability_tracks_full_stages("でんきエンジン"), true)
   @debug.assert_eq(@payoff.ability_tracks_full_stages("ちょすい"), false)
   @debug.assert_eq(@payoff.ability_tracks_full_stages("ちくでん"), false)
@@ -633,6 +636,7 @@ test "clamp_rank_for: そうしょく は +6 まで、通常特性は +2 まで"
   @debug.assert_eq(@payoff.clamp_rank_for("そうしょく", -9), -6)
   @debug.assert_eq(@payoff.clamp_rank_for("でんきエンジン", 9), 6)
   @debug.assert_eq(@payoff.clamp_rank_for("ひらいしん", 9), 6)
+  @debug.assert_eq(@payoff.clamp_rank_for("よびみず", 9), 6)
   @debug.assert_eq(@payoff.clamp_rank_for("ちょすい", 9), 2)
   @debug.assert_eq(@payoff.clamp_rank_for("", 9), 2)
   @debug.assert_eq(@payoff.clamp_rank_for("", -9), -2)

@@ -315,13 +315,15 @@ pub fn ability_boosts_on_opp_drop(ability : String) -> Bool {
 /// - でんきエンジン `TOKUSEIINFO_SYN_078`: Electric moves boost Speed by 1.
 /// - ひらいしん `TOKUSEIINFO_SYN_031`: draws in Electric moves and boosts
 ///   Sp. Atk by 1. Singles has no second target, so this is immunity plus the
-///   boost. Redirection is not modeled.
-/// よびみず is on シャリタツ (champout `55b49cd`, `TOKUSEIINFO_SYN_114`:
-/// draw in Water moves, nullify, Sp. Atk +1). The boost and redirect stay unconnected.
+///   boost. Redirection is the doubles path.
+/// - よびみず `TOKUSEIINFO_SYN_114` (シャリタツ, champout `55b49cd`): the same
+///   sentence for Water. Singles is immunity plus Sp. Atk +1, written by
+///   `apply_self_stage_delta` (あまのじゃく and the ±6 clamp). Doubles also
+///   redirects, in `double_entry.mbt`.
 pub fn ability_absorb_boost(ability : String) -> (Int, Int)? {
   match ability {
     "そうしょく" => Some((0, 1))
-    "ひらいしん" => Some((2, 1))
+    "ひらいしん" | "よびみず" => Some((2, 1))
     "でんきエンジン" => Some((4, 1))
     _ => None
   }
@@ -377,12 +379,11 @@ pub fn absorb_healed_hp(
 /// (Showdown `onTryHit` returns null). ふゆう stays on the damaging-immunity
 /// path (`check_def_immunity` / `is_grounded`): Champions gives it no heal or
 /// boost, and the only available Ground status move is まきびし (foe side).
-/// よびみず is a Champions ability on シャリタツ, but the absorb stays unconnected.
 fn ability_absorb_type(ability : String, move_type : String) -> Bool {
   match ability {
     "そうしょく" => move_type == "くさ"
     "ちくでん" | "ひらいしん" | "でんきエンジン" => move_type == "でんき"
-    "ちょすい" | "かんそうはだ" => move_type == "みず"
+    "ちょすい" | "かんそうはだ" | "よびみず" => move_type == "みず"
     // もらいび: ほのおを吸収し、もらいび状態を付ける (TOKUSEIINFO_SYN_018)。
     // 威力 1.5 は状態が立っているときだけ `attacker_for_flash_fire` が通す。
     "もらいび" => move_type == "ほのお"
@@ -501,7 +502,7 @@ pub fn damaging_move_immune(
 /// Return `true` when the holder's ranks are tracked over the real ±6 stage
 /// range (see `clamp_rank_for`) rather than the payoff layer's reduced ±2:
 /// まけんき / かちき (the reaction needs the true floor) and absorb boosts
-/// (そうしょく / ひらいしん / でんきエンジン: the +1 must stop at +6, not at +2).
+/// (そうしょく / ひらいしん / よびみず / でんきエンジン: the +1 must stop at +6, not at +2).
 pub fn ability_tracks_full_stages(ability : String) -> Bool {
   if ability_boosts_on_opp_drop(ability) {
     return true

@@ -2436,7 +2436,7 @@ fn with_absorb_effects(
   if holder_alive && defender_slot < defender_team.length() {
     match ability_absorb_boost(holder_ability) {
       Some((stat, delta)) =>
-        holder_ranks[stat] = clamp_rank_for(holder_ability, holder_ranks[stat] + delta)
+        apply_self_stage_delta(holder_ranks, holder_ability, stat, delta)
       None => ()
     }
     let megaed = if holder_is_me { state.my_megaed } else { state.opp_megaed }

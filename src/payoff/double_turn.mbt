@@ -55,12 +55,14 @@
 /// 天候とフィールドは `double_board.mbt`。起点が先発にも控えにも無い入力は
 /// `board_live = 0` で、ダメージ・素早さ・状態・ターン終了の追加判定に入らない。
 /// バインドは `double_bind.mbt`。技が無い入力は `bind_live = 0`。
+/// こうそくスピンとキラースピンは命中で自分のバインドも外す。やどりぎのタネは無い。
 /// 残り HP 比例の威力は `hp_live = 0` のとき威力を書き換えない。
-/// ラスターパージとミストボールだけ本文の 50% 能力低下（`stat_live`）。
+/// 本文に百分率がある能力変化は `stat_live`。無い入力は枝を分けない。
 /// テクスチャーは `type_live`。テクスチャー２は最後の技タイプが無いので入れない。
+/// よびみずの引きつけは `drain_live`。ひらいしんと同じ経路。無い入力は判定しない。
 /// 入れないもの: ばけのかわ、
-/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い。上の 2 技以外）、
-/// てんのめぐみ（tokusei に無い）、接触特性、よびみず（シャリタツの特性。引きつけは未接続）、
+/// 命中・回避ランク、
+/// てんのめぐみ（tokusei に無い）、接触特性、
 /// 最大 HP 反動、
 /// わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 /// キングシールドの攻撃低下、トーチカのどく、ゴーストダイブの溜めは入れない。
@@ -121,6 +123,7 @@ priv struct DoubleFieldHp {
   mut field_turns : Int
   herb_live : Int
   bind_live : Int
+  drain_live : Int
   mut bind : Int
   mut bind_src : Int
   hp_live : Int
@@ -270,6 +273,7 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     field_turns: s.field_turns,
     herb_live: s.herb_live,
     bind_live: s.bind_live,
+    drain_live: s.drain_live,
     bind: s.bind,
     bind_src: s.bind_src,
     hp_live: s.hp_live,
@@ -897,8 +901,8 @@ fn apply_hit(
   } else {
     mv
   }
-  let def = defender_for_electric_break(
-    atk, defender_of(s, target, my, opp), boosted,
+  let def = defender_for_draw_break(
+    atk, defender_of(s, target, my, opp), boosted, s.drain_live,
   )
   let stage = stage_for_move(boosted, read_ranks(s, slot_index(origin)))
   let burned = is_burned(status_at(s, origin))
@@ -1636,6 +1640,7 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     field_turns: 0,
     herb_live: roster_stat_herb_live(my, opp),
     bind_live: v130.bind,
+    drain_live: roster_drain_live(my, opp),
     bind: 0,
     bind_src: 0,
     hp_live: v130.hp,

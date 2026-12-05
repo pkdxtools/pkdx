@@ -41,6 +41,7 @@ test "v130 roster flags stay 0 when nobody has the moves" {
   assert_eq(f.ty, 0)
   let state = fresh_field([mon, mon, mon, mon], [mon, mon, mon, mon])
   assert_eq(state.bind_live, 0)
+  assert_eq(state.drain_live, 0)
   assert_eq(state.hp_live, 0)
   assert_eq(state.stat_live, 0)
   assert_eq(state.type_live, 0)
@@ -64,7 +65,25 @@ test "chance stat: luster purge is SpD, mist ball is SpA, half the leaves" {
     }
     None => assert_true(false)
   }
-  assert_true(chance_stat_of("シャドーボール") is None)
+  match chance_stat_spec("シャドーボール") {
+    Some((chance, tgt, pairs)) => {
+      assert_eq(chance, 20)
+      assert_eq(tgt, 1)
+      let (stat, delta) = pairs[0]
+      assert_eq(stat, 3)
+      assert_eq(delta, -1)
+    }
+    None => assert_true(false)
+  }
+  match chance_stat_of("シャドーボール") {
+    Some((stat, delta)) => {
+      assert_eq(stat, 3)
+      assert_eq(delta, -1)
+    }
+    None => assert_true(false)
+  }
+  assert_true(chance_stat_spec("だくりゅう") is None)
+  assert_true(chance_stat_spec("たいあたり") is None)
   let mv = flch_move("ラスターパージ", "エスパー", @model.Special, 95, 100, 0)
   let atk = flch_cmb(flch_pokemon("a", "エスパー", 160, 100), [mv], "")
   let def = flch_cmb(flch_pokemon("b", "ノーマル", 160, 80), [mv], "")
@@ -82,6 +101,29 @@ test "chance stat: luster purge is SpD, mist ball is SpA, half the leaves" {
   assert_eq(stripped.length(), 1)
   let boosted = move_with_sheer_chance(mv)
   assert_eq(boosted.power, @damage.round5(95, 5325))
+  let wing = flch_move("はがねのつばさ", "はがね", @model.Physical, 70, 100, 0)
+  let wing_outs = maybe_apply_chance_stat_fanout(st, false, 0, atk, def, wing, 40)
+  assert_eq(wing_outs.length(), 2)
+  assert_true((wing_outs[0].0 - 0.9).abs() < 1.0e-12)
+  assert_true((wing_outs[1].0 - 0.1).abs() < 1.0e-12)
+  assert_eq(wing_outs[0].1.my_ranks[1], 0)
+  assert_eq(wing_outs[1].1.my_ranks[1], 1)
+  let dust = flch_cmb(flch_pokemon("d", "ノーマル", 160, 80), [mv], "りんぷん")
+  let blocked = maybe_apply_chance_stat_fanout(st, false, 0, atk, dust, mv, 40)
+  assert_eq(blocked.length(), 1)
+  let self_dust = maybe_apply_chance_stat_fanout(st, false, 0, atk, dust, wing, 40)
+  assert_eq(self_dust.length(), 2)
+  let ancient = flch_move("げんしのちから", "いわ", @model.Special, 60, 100, 0)
+  let anc = maybe_apply_chance_stat_fanout(st, false, 0, atk, def, ancient, 40)
+  assert_eq(anc.length(), 2)
+  assert_true((anc[1].0 - 0.1).abs() < 1.0e-12)
+  assert_eq(anc[1].1.my_ranks[0], 1)
+  assert_eq(anc[1].1.my_ranks[4], 1)
+  let miss = maybe_apply_chance_stat_fanout(st, false, 0, atk, def, wing, 0)
+  assert_eq(miss.length(), 1)
+  let tri = flch_move("３ぼんのや", "はがね", @model.Physical, 80, 100, 30)
+  assert_true(move_with_sheer_chance(tri).power == 80)
+  assert_eq(move_with_sheer_chance(wing).power, @damage.round5(70, 5325))
 }
 
 ///|
@@ -177,4 +219,70 @@ test "doubles texture retypes the user and clears on switch" {
   let after = battle_mon(state, true, 1, my, opp)
   assert_eq(after.pokemon.type1, "みず")
   assert_eq(quint_at(state.type_lock, 0), 0)
+}
+
+///|
+test "doubles chance stat follows the text percent" {
+  let ball = flch_move("シャドーボール", "ゴースト", @model.Special, 80, 100, 0)
+  let wing = flch_move("はがねのつばさ", "はがね", @model.Physical, 70, 100, 0)
+  let atk = flch_cmb(flch_pokemon("A", "ゴースト", 160, 100), [ball, wing], "")
+  let def = flch_cmb(flch_pokemon("D", "ノーマル", 160, 80), [ball], "")
+  let bench = flch_cmb(flch_pokemon("B", "ノーマル", 160, 40), [ball], "")
+  let my = [atk, bench, bench, bench]
+  let opp = [def, bench, bench, bench]
+  let state = fresh_field(my, opp)
+  assert_eq(state.stat_live, 1)
+  let actor : DoubleActor = {
+    is_me: true,
+    squad: 0,
+    slot: @doubles.MyLeft,
+    move_idx: 0,
+    target_code: 0,
+    chosen: Some(@doubles.FoeLeft),
+    priority: 0,
+    speed: 100,
+  }
+  let yes = copy_field(state)
+  assert_true(
+    apply_double_chance_stat(
+      yes, actor, @doubles.FoeLeft, ball, atk, def, 20, my, opp,
+    ),
+  )
+  assert_eq(field_rank(yes, 2, 3), -1)
+  let p = branch_double_chance(
+    state,
+    actor,
+    @doubles.FoeLeft,
+    ball,
+    atk,
+    def,
+    20,
+    my,
+    opp,
+    true,
+    fn(s) { if field_rank(s, 2, 3) == -1 { 1.0 } else { 0.0 } },
+  )
+  assert_true((p - 0.2).abs() < 1.0e-12)
+  let deep = branch_double_chance(
+    state,
+    actor,
+    @doubles.FoeLeft,
+    ball,
+    atk,
+    def,
+    20,
+    my,
+    opp,
+    false,
+    fn(s) { if field_rank(s, 2, 3) == -1 { 1.0 } else { 0.0 } },
+  )
+  assert_true(deep.abs() < 1.0e-12)
+  let wing_actor = { ..actor, move_idx: 1 }
+  let raised = copy_field(state)
+  assert_true(
+    apply_double_chance_stat(
+      raised, wing_actor, @doubles.FoeLeft, wing, atk, def, 20, my, opp,
+    ),
+  )
+  assert_eq(field_rank(raised, 0, 1), 1)
 }

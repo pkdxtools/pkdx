@@ -1,37 +1,83 @@
 ///|
-/// ラスターパージ / ミストボールの追加能力低下。
+/// 本文に百分率がある能力変化。
 ///
-/// champout `c58cd0e` `WAZAINFO_SYN_295`: ラスターパージは時々相手の特防を下げる。
-/// `WAZAINFO_SYN_296`: ミストボールは時々相手の特攻を下げる。百分率は本文に無い。
-/// Showdown の `chance: 50` / `boosts` を 0.5 と -1 に使う。
+/// champout `c58cd0e` の `WAZAINFO_SYN_*`。能力は A/B/C/D/S（index 0..4）。
+/// 対象 0 は自分、1 は相手。命中・回避の低下（だくりゅう、ナイトバースト）は
+/// ランクを持たないので入れない。available=0 の技も入れない。
+/// ３ぼんのやの急所率 +1 は能力ランクではない。
 ///
-/// DB の `stat_effects` に chance が無い既存技（シャドーボール等）はここへ足さない。
 /// 確率が 1 未満の追加効果は、ダブルでは `branch_secondary` のときだけ枝を分ける。
-/// ちからずくはダメージ技の追加効果を外し、この 2 技だけ威力を 5325/4096 にする
-/// （エンジンは能力変化を追加効果に数えないため、書き換えは payoff 側）。
-/// りんぷん、クリアボディ系、フラワーベール、かたやぶりは既存の能力低下と同じ。
+/// ちからずくはダメージ技の追加効果を外し、エンジンが追加効果と数えない技だけ
+/// 威力を 5325/4096 にする（ひるみ等が既にある技はエンジン側で上がる）。
+/// りんぷんは相手への変化だけ止める。クリアボディ系とフラワーベールは相手への
+/// 低下だけ。自分の上昇は残す。
 
 ///|
-/// `(能力 index, 変化量)`。対象は相手。無い技は `None`。
-fn chance_stat_of(name : String) -> (Int, Int)? {
-  if name == "ラスターパージ" {
-    Some((3, -1))
+/// `(百分率, 対象 0=自分/1=相手, [(能力, 変化量)])`。無い技は `None`。
+fn chance_stat_spec(name : String) -> (Int, Int, Array[(Int, Int)])? {
+  if name == "サイコキネシス" ||
+    name == "むしのさざめき" ||
+    name == "きあいだま" ||
+    name == "エナジーボール" ||
+    name == "だいちのちから" ||
+    name == "ラスターカノン" {
+    Some((10, 1, [(3, -1)]))
+  } else if name == "シャドーボール" {
+    Some((20, 1, [(3, -1)]))
+  } else if name == "かみくだく" || name == "アクアブレイク" {
+    Some((20, 1, [(1, -1)]))
+  } else if name == "アイアンテール" {
+    Some((30, 1, [(1, -1)]))
+  } else if name == "ブレイククロー" || name == "シェルブレード" || name == "３ぼんのや" {
+    Some((50, 1, [(1, -1)]))
+  } else if name == "ラスターパージ" {
+    Some((50, 1, [(3, -1)]))
   } else if name == "ミストボール" {
-    Some((2, -1))
+    Some((50, 1, [(2, -1)]))
+  } else if name == "じゃれつく" {
+    Some((10, 1, [(0, -1)]))
+  } else if name == "ムーンフォース" {
+    Some((10, 1, [(2, -1)]))
+  } else if name == "はがねのつばさ" {
+    Some((10, 0, [(1, 1)]))
+  } else if name == "コメットパンチ" {
+    Some((20, 0, [(0, 1)]))
+  } else if name == "ほのおのまい" {
+    Some((50, 0, [(2, 1)]))
+  } else if name == "チャージビーム" {
+    Some((70, 0, [(2, 1)]))
+  } else if name == "げんしのちから" {
+    Some((10, 0, [(0, 1), (1, 1), (2, 1), (3, 1), (4, 1)]))
   } else {
     None
   }
 }
 
 ///|
-fn move_with_sheer_chance(mv : @model.Move) -> @model.Move {
-  match chance_stat_of(mv.name) {
-    None => mv
-    Some(_) => {
-      let p = @damage.round5(mv.power, 5325)
-      if p == mv.power { mv } else { { ..mv, power: p } }
-    }
+/// 相手への単一低下だけ。自分上昇と複数変化は `None`。
+fn chance_stat_of(name : String) -> (Int, Int)? {
+  match chance_stat_spec(name) {
+    Some((chance, 1, pairs)) =>
+      if chance > 0 && pairs.length() == 1 {
+        let (stat, delta) = pairs[0]
+        Some((stat, delta))
+      } else {
+        None
+      }
+    _ => None
   }
+}
+
+///|
+fn move_with_sheer_chance(mv : @model.Move) -> @model.Move {
+  if chance_stat_spec(mv.name) is None {
+    return mv
+  }
+  if @damage.move_has_sheer_force_effect(mv) {
+    return mv
+  }
+  let p = @damage.round5(mv.power, 5325)
+  if p == mv.power { mv } else { { ..mv, power: p } }
 }
 
 ///|
@@ -59,6 +105,50 @@ fn chance_dropped_ranks(
 }
 
 ///|
+/// 変化した配列だけ `Some`。床・上限・無効・ブロックは `None`。
+fn chance_changed_ranks(
+  ranks : Array[Int],
+  target : Int,
+  pairs : Array[(Int, Int)],
+  ability : String,
+  type1 : String,
+  type2 : String,
+) -> Array[Int]? {
+  if pairs.length() == 0 {
+    return None
+  }
+  if target == 1 && pairs.length() == 1 {
+    let (stat, delta) = pairs[0]
+    return chance_dropped_ranks(ranks, stat, delta, ability, type1, type2)
+  }
+  let next = ranks.copy()
+  let mut moved = false
+  for pair in pairs {
+    let (stat, delta) = pair
+    if stat < 0 || stat >= next.length() {
+      continue
+    }
+    if target == 0 {
+      let before = next[stat]
+      apply_self_stage_delta(next, ability, stat, delta)
+      if next[stat] != before {
+        moved = true
+      }
+    } else if !ability_blocks_opp_stat_drop(ability, stat, type1~, type2~) &&
+      apply_opp_stat_drop(ability, next, stat, delta) {
+      moved = true
+    }
+  }
+  if !moved {
+    return None
+  }
+  if target == 1 {
+    apply_opp_drop_reaction(ability, next)
+  }
+  Some(next)
+}
+
+///|
 fn maybe_apply_chance_stat_fanout(
   state : SwitchingGameState,
   target_is_me : Bool,
@@ -71,35 +161,44 @@ fn maybe_apply_chance_stat_fanout(
   if mv.power > 0 && lost <= 0 {
     return [(1.0, state)]
   }
-  match chance_stat_of(mv.name) {
+  match chance_stat_spec(mv.name) {
     None => [(1.0, state)]
-    Some((stat, delta)) => {
-      if ability_strips_secondaries(attacker.ability) {
+    Some((chance, tgt, pairs)) => {
+      if chance <= 0 || ability_strips_secondaries(attacker.ability) {
         return [(1.0, state)]
       }
       let seen = defender_for_mold_breaker(attacker, defender)
-      if ability_blocks_secondary(seen.ability) {
+      if tgt == 1 && ability_blocks_secondary(seen.ability) {
         return [(1.0, state)]
       }
-      let hps = if target_is_me { state.my_hps } else { state.opp_hps }
-      if target_slot < 0 || target_slot >= hps.length() || hps[target_slot] <= 0 {
+      let self_boost = tgt == 0
+      let holder_is_me = if self_boost { !target_is_me } else { target_is_me }
+      let holder_slot = if self_boost {
+        if holder_is_me { state.my_active } else { state.opp_active }
+      } else {
+        target_slot
+      }
+      let hps = if holder_is_me { state.my_hps } else { state.opp_hps }
+      if holder_slot < 0 || holder_slot >= hps.length() || hps[holder_slot] <= 0 {
         return [(1.0, state)]
       }
-      let ranks = if target_is_me { state.my_ranks } else { state.opp_ranks }
-      match chance_dropped_ranks(
+      let holder = if self_boost { attacker } else { seen }
+      let ranks = if holder_is_me { state.my_ranks } else { state.opp_ranks }
+      match chance_changed_ranks(
         ranks,
-        stat,
-        delta,
-        seen.ability,
-        seen.pokemon.type1,
-        seen.pokemon.type2,
+        tgt,
+        pairs,
+        holder.ability,
+        holder.pokemon.type1,
+        holder.pokemon.type2,
       ) {
         None => [(1.0, state)]
         Some(next) => {
-          let dropped = chance_stat_state(
-            state, target_is_me, target_slot, next, defender,
+          let changed = chance_stat_state(
+            state, holder_is_me, holder_slot, next, holder,
           )
-          [(0.5, state), (0.5, dropped)]
+          let p = chance.to_double() / 100.0
+          [(1.0 - p, state), (p, changed)]
         }
       }
     }
@@ -212,8 +311,6 @@ fn apply_mc_v130(
   herb_live : Int,
   rng : @random.Rand?,
 ) -> Unit {
-  let _ = attacker_ranks
-  let _ = attacker_hps
   if mv.name == "テクスチャー" &&
     attacker_active >= 0 &&
     attacker_active < attacker_team.length() &&
@@ -226,33 +323,52 @@ fn apply_mc_v130(
       }
     }
   }
-  if !opp_alive {
-    return
-  }
-  match (chance_stat_of(mv.name), rng) {
+  match (chance_stat_spec(mv.name), rng) {
     (None, _) => ()
     (_, None) => ()
-    (Some((stat, delta)), Some(r)) => {
-      if ability_strips_secondaries(attacker_ability) ||
-        ability_blocks_secondary(defender_ability) ||
-        r.int(limit=2) != 0 {
+    (Some((chance, tgt, pairs)), Some(r)) => {
+      if chance <= 0 ||
+        ability_strips_secondaries(attacker_ability) ||
+        r.int(limit=100) >= chance {
         return
       }
-      let mon = defender_team[defender_active]
-      match chance_dropped_ranks(
-        defender_ranks, stat, delta, defender_ability, mon.pokemon.type1, mon.pokemon.type2,
-      ) {
-        None => ()
-        Some(next) => {
-          for i in 0..<next.length() {
-            if i < defender_ranks.length() {
-              defender_ranks[i] = next[i]
+      if tgt == 0 {
+        if attacker_active < 0 ||
+          attacker_active >= attacker_hps.length() ||
+          attacker_hps[attacker_active] <= 0 {
+          return
+        }
+        match chance_changed_ranks(
+          attacker_ranks, 0, pairs, attacker_ability, "", "",
+        ) {
+          None => ()
+          Some(next) =>
+            for i in 0..<next.length() {
+              if i < attacker_ranks.length() {
+                attacker_ranks[i] = next[i]
+              }
             }
-          }
-          if herb_live != 0 {
-            apply_held_item_stat_reset(
-              defender_team, defender_active, defender_hps, defender_ranks, defender_consumed,
-            )
+        }
+      } else {
+        if !opp_alive || ability_blocks_secondary(defender_ability) {
+          return
+        }
+        let mon = defender_team[defender_active]
+        match chance_changed_ranks(
+          defender_ranks, 1, pairs, defender_ability, mon.pokemon.type1, mon.pokemon.type2,
+        ) {
+          None => ()
+          Some(next) => {
+            for i in 0..<next.length() {
+              if i < defender_ranks.length() {
+                defender_ranks[i] = next[i]
+              }
+            }
+            if herb_live != 0 {
+              apply_held_item_stat_reset(
+                defender_team, defender_active, defender_hps, defender_ranks, defender_consumed,
+              )
+            }
           }
         }
       }
@@ -261,7 +377,7 @@ fn apply_mc_v130(
 }
 
 ///|
-/// ラスターパージ / ミストボール / テクスチャー。フラグが 0 のときは呼ばない。
+/// 確率つき能力変化とテクスチャー。フラグが 0 のときは呼ばない。
 fn maybe_apply_v130_fanout(
   state : SwitchingGameState,
   attacker_is_me : Bool,

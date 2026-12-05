@@ -48,10 +48,10 @@
 /// こんらん・メロメロ・あくびは `double_volatile.mbt`。カウンタはメモキーに入れる。
 /// 天候とフィールドは `double_board.mbt`。`board_live = 0` のメモは `wf = 0`。
 /// バインド・タイプ変更・HP 比例威力は `bind_live` / `type_live` / `hp_live` が
-/// 0 のメモでは `bn` `bs` `ty` が 0 のまま。ラスターパージとミストボール以外の
-/// 確率つき能力変化は枝を分けない。
-/// 入れないもの: よびみず（シャリタツの特性。引きつけは未接続）、
-/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い。上の 2 技以外）、
+/// 0 のメモでは `bn` `bs` `ty` が 0 のまま。確率つき能力変化は `stat_live = 0`
+/// のとき枝を分けない。よびみずは `drain_live = 0` のとき判定しない。
+/// 入れないもの:
+/// 命中・回避ランク、
 /// てんのめぐみ（tokusei に無い）、接触特性、
 /// 最大 HP 反動、わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 
@@ -235,6 +235,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     field_turns: s.field_turns,
     herb_live: s.herb_live,
     bind_live: s.bind_live,
+    drain_live: s.drain_live,
     bind: s.bind,
     bind_src: s.bind_src,
     hp_live: s.hp_live,

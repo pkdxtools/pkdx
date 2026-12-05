@@ -20,13 +20,14 @@
 /// ひんしにしても張る。範囲ではないので層は 1 回。
 ///
 /// 外す（available = 1）:
-/// こうそくスピン `_229`（target 0）は命中で味方の場の 4 つを外し素早さ +1。
+/// こうそくスピン `_229`（target 0）は命中で味方の場の 4 つと自分のバインドを外し素早さ +1。
 /// キラースピン `_866`（target 5、相手全員）は命中した対象ごとにどくを試し、
-/// 味方の場は 1 回外す。きりばらい `_432`（target 0）は当たった側の 4 つ。
+/// 味方の場と自分のバインドは 1 回外す。きりばらい `_432`（target 0）は当たった側の 4 つ。
 /// まもるでは止まる。回避低下と壁・フィールドはダブルに無いので外さない。
 /// おかたづけ `_882`（target 7）は両側と攻撃・素早さ +1。みがわりは未モデル。
 /// コートチェンジ `_756`（target 10）は設置が 1 つでもあるとき 4 種を入れ替える。
-/// バインド・やどりぎのタネはダブルの状態に無い。
+/// こうそくスピンとキラースピンは `bind_live != 0` のとき自分のバインドも外す。
+/// やどりぎのタネはダブルの状態に無い。
 /// ホイールスピンは available = 0 なので入れない。
 ///
 /// 先発と控えのどちらにも設置へ触る技が無いときは `hazard_live = 0`。
@@ -281,6 +282,9 @@ fn on_hazard_connect(
   }
   if clears_user_hazards(mv.name) {
     clear_hazard_side(state, actor.is_me)
+    if state.bind_live != 0 {
+      clear_bind_slot(state, slot_index(live_slot(state, actor)))
+    }
     if mv.name == "こうそくスピン" && !move_has_self_stat(mv, 4) {
       let slot = live_slot(state, actor)
       let before = rank_before(state, slot_index(slot))

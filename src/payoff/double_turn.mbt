@@ -54,8 +54,12 @@
 /// こんらん・メロメロ・あくびは `double_volatile.mbt`。
 /// 天候とフィールドは `double_board.mbt`。起点が先発にも控えにも無い入力は
 /// `board_live = 0` で、ダメージ・素早さ・状態・ターン終了の追加判定に入らない。
+/// バインドは `double_bind.mbt`。技が無い入力は `bind_live = 0`。
+/// 残り HP 比例の威力は `hp_live = 0` のとき威力を書き換えない。
+/// ラスターパージとミストボールだけ本文の 50% 能力低下（`stat_live`）。
+/// テクスチャーは `type_live`。テクスチャー２は最後の技タイプが無いので入れない。
 /// 入れないもの: ばけのかわ、
-/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
+/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い。上の 2 技以外）、
 /// てんのめぐみ（tokusei に無い）、接触特性、よびみず（シャリタツの特性。引きつけは未接続）、
 /// 最大 HP 反動、
 /// わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
@@ -116,6 +120,13 @@ priv struct DoubleFieldHp {
   mut field : @model.Field
   mut field_turns : Int
   herb_live : Int
+  bind_live : Int
+  mut bind : Int
+  mut bind_src : Int
+  hp_live : Int
+  stat_live : Int
+  type_live : Int
+  mut type_lock : Int
 }
 
 ///|
@@ -258,6 +269,13 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     field: s.field,
     field_turns: s.field_turns,
     herb_live: s.herb_live,
+    bind_live: s.bind_live,
+    bind: s.bind,
+    bind_src: s.bind_src,
+    hp_live: s.hp_live,
+    stat_live: s.stat_live,
+    type_live: s.type_live,
+    type_lock: s.type_lock,
   }
 }
 
@@ -859,8 +877,21 @@ fn apply_hit(
   if actor.move_idx < 0 || actor.move_idx >= atk.moves.length() {
     return
   }
-  let mv = atk.moves[actor.move_idx]
+  let mv0 = atk.moves[actor.move_idx]
   let origin = live_slot(s, actor)
+  let mv = if s.hp_live == 0 && s.stat_live == 0 {
+    mv0
+  } else {
+    payoff_scaled_move(
+      mv0,
+      atk,
+      defender_of(s, target, my, opp),
+      hp_at(s, origin),
+      hp_at(s, target),
+      s.hp_live,
+      s.stat_live,
+    )
+  }
   let boosted = if hand_boosted(s, origin) {
     helping_hand_move(mv)
   } else {
@@ -1024,12 +1055,22 @@ fn land_and_continue(
     field=state.field,
   )
   let finish_hit = fn(s : DoubleFieldHp) -> Double {
-    if s.vol_live == 0 {
-      next(s, dealt2, true)
+    let go_vol = fn(t : DoubleFieldHp) -> Double {
+      if t.vol_live == 0 {
+        next(t, dealt2, true)
+      } else {
+        branch_double_volatiles(
+          t, actors, actor_idx, target, mv, atk, def, lost, my, opp,
+          branch_secondary, cache, fn(u) { next(u, dealt2, true) },
+        )
+      }
+    }
+    if s.bind_live == 0 && s.stat_live == 0 {
+      go_vol(s)
     } else {
-      branch_double_volatiles(
-        s, actors, actor_idx, target, mv, atk, def, lost, my, opp,
-        branch_secondary, cache, fn(t) { next(t, dealt2, true) },
+      branch_bind_stat(
+        s, actors[actor_idx], target, mv, atk, def, lost, my, opp,
+        branch_secondary, go_vol,
       )
     }
   }
@@ -1191,6 +1232,11 @@ fn eval_actor_move(
         return eval_accurate_side(
           cache, state, actors, actor_idx, my, opp, finish, branch_secondary, mv,
           fn(s) { commit_court_change(s) },
+        )
+      } else if state.type_live != 0 && mv.name == "テクスチャー" {
+        apply_double_conversion(state, actor, my, opp)
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
       } else if state.board_live != 0 && move_sets_board(mv) {
         return eval_accurate_side(
@@ -1547,6 +1593,7 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     opp_hp[i] = opp[i].pokemon.hp
   }
   let (effect_live, fresh_live) = roster_effect_flags(my, opp)
+  let v130 = roster_v130_flags(my, opp)
   let s = {
     pos: [0, 1, 0, 1],
     my_hp,
@@ -1588,6 +1635,13 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     field: @model.Field::None,
     field_turns: 0,
     herb_live: roster_stat_herb_live(my, opp),
+    bind_live: v130.bind,
+    bind: 0,
+    bind_src: 0,
+    hp_live: v130.hp,
+    stat_live: v130.stat,
+    type_live: v130.ty,
+    type_lock: 0,
   }
   for i in 0..<4 {
     s.entered[i] = 1

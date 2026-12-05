@@ -47,8 +47,11 @@
 /// ひるみそのものはターン内だけで、キーに入れない。
 /// こんらん・メロメロ・あくびは `double_volatile.mbt`。カウンタはメモキーに入れる。
 /// 天候とフィールドは `double_board.mbt`。`board_live = 0` のメモは `wf = 0`。
+/// バインド・タイプ変更・HP 比例威力は `bind_live` / `type_live` / `hp_live` が
+/// 0 のメモでは `bn` `bs` `ty` が 0 のまま。ラスターパージとミストボール以外の
+/// 確率つき能力変化は枝を分けない。
 /// 入れないもの: よびみず（シャリタツの特性。引きつけは未接続）、
-/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い）、
+/// 命中・回避ランク、確率つきの能力変化（DB に chance が無い。上の 2 技以外）、
 /// てんのめぐみ（tokusei に無い）、接触特性、
 /// 最大 HP 反動、わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 
@@ -101,6 +104,9 @@ priv struct DoubleDpKey {
   at : Int
   iu : Int
   wf : Int
+  bn : Int
+  bs : Int
+  ty : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -178,6 +184,9 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     at: s.attract,
     iu: s.used_item,
     wf: pack_board(s),
+    bn: s.bind,
+    bs: s.bind_src,
+    ty: s.type_lock,
     turns,
   }
 }
@@ -225,12 +234,21 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     field: s.field,
     field_turns: s.field_turns,
     herb_live: s.herb_live,
+    bind_live: s.bind_live,
+    bind: s.bind,
+    bind_src: s.bind_src,
+    hp_live: s.hp_live,
+    stat_live: s.stat_live,
+    type_live: s.type_live,
+    type_lock: s.type_lock,
   }
   let n = if pos.length() < 4 { pos.length() } else { 4 }
   for i in 0..<n {
     if at_or0(s.pos, i) != at_or0(pos, i) {
       reset_status_on_switch_out(next, i, at_or0(s.pos, i))
       clear_volatile_on_leave(next, i, at_or0(s.pos, i))
+      clear_bind_on_leave(next, i, at_or0(s.pos, i))
+      clear_type_on_leave(next, i)
       zero_slot_ranks(next, i)
       if i < next.entered.length() {
         next.entered[i] = 1
@@ -679,13 +697,19 @@ fn raw_slot_actions(
   let squad = state.pos[slot_index(slot)]
   let mon = squad_mon(is_me, squad, my, opp)
   let ids = bench_squads(state, is_me)
-  legal_slot_actions(
-    mon,
-    targets_of(all_targets, squad),
+  without_bound_switch(
+    state,
     slot,
-    field_of(state),
-    bench_occupants(state, is_me, ids),
-    can_mega=slot_mega_available(state, slot, my, opp),
+    legal_slot_actions(
+      mon,
+      targets_of(all_targets, squad),
+      slot,
+      field_of(state),
+      bench_occupants(state, is_me, ids),
+      can_mega=slot_mega_available(state, slot, my, opp),
+    ),
+    my,
+    opp,
   )
 }
 

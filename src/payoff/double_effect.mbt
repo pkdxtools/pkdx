@@ -584,7 +584,7 @@ fn land_with_effects(
   def : Combatant,
   lost : Int,
 ) -> Double {
-  let go = fn(s : DoubleFieldHp) -> Double {
+  let go0 = fn(s : DoubleFieldHp) -> Double {
     let proceed = fn(t : DoubleFieldHp) -> Double {
       apply_struck_stats(t, actors[actor_idx], target, mv, atk, def, lost, my, opp)
       branch_flinch(
@@ -598,6 +598,16 @@ fn land_with_effects(
       branch_double_volatiles(
         s, actors, actor_idx, target, mv, atk, def, lost, my, opp,
         branch_secondary, cache, proceed,
+      )
+    }
+  }
+  let go = fn(s : DoubleFieldHp) -> Double {
+    if s.bind_live == 0 && s.stat_live == 0 {
+      go0(s)
+    } else {
+      branch_bind_stat(
+        s, actors[actor_idx], target, mv, atk, def, lost, my, opp,
+        branch_secondary, go0,
       )
     }
   }
@@ -701,6 +711,7 @@ fn rollout_connected_effects(
     )
   }
   apply_struck_stats(state, actor, target, mv, atk, def, lost, my, opp)
+  sample_bind_stat(state, actor, target, mv, atk, def, lost, rng, my, opp)
   let fp = flinch_p_now(
     cache, state, actors, actor_idx, target, mv, atk, def, lost, my, opp,
   )

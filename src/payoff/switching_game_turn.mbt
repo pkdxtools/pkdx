@@ -1123,6 +1123,8 @@ fn resolve_attacker_leg(
     atk_flash_fire~,
     def_flash_fire~,
     wall=hit_wall,
+    atk_hp=if attacker_is_me { ws.my_hps[ws.my_active] } else { ws.opp_hps[ws.opp_active] },
+    def_hp=pre_dmg_defender_hp,
   )
   let scaled = scale_two_turn_outcomes(
     outcomes_raw, attacker_move.name, ws.weather, tt_def_name,
@@ -1142,6 +1144,7 @@ fn resolve_attacker_leg(
     attacker_team~,
     defender_team=defender_team_eff,
     pre_dmg_defender_hp~,
+    extra_live=dmg_cache.extra_live,
   )
   let after_protect = if protect_quarter {
     map_protect_contact(
@@ -2405,6 +2408,12 @@ pub fn transition_with_cache(
         def_disguise_intact~,
         atk_flash_fire~,
         def_flash_fire~,
+        atk_hp=if attacker_is_me {
+          base_state.my_hps[attacker_slot]
+        } else {
+          base_state.opp_hps[attacker_slot]
+        },
+        def_hp=pre_dmg_defender_hp,
       )
       apply_damage_variants_fanout(
         base_state,
@@ -2421,6 +2430,7 @@ pub fn transition_with_cache(
         attacker_team~,
         defender_team=defender_team_eff,
         pre_dmg_defender_hp~,
+        extra_live=dmg_cache.extra_live,
       )
     }
   },
@@ -3755,6 +3765,12 @@ fn partial_act_outcomes(
         def_disguise_intact~,
         atk_flash_fire~,
         def_flash_fire~,
+        atk_hp=if attacker_is_me {
+          base_state.my_hps[attacker_slot]
+        } else {
+          base_state.opp_hps[attacker_slot]
+        },
+        def_hp=pre_dmg_defender_hp,
       )
       apply_damage_variants_fanout(
         base_state,
@@ -3771,6 +3787,7 @@ fn partial_act_outcomes(
         attacker_team~,
         defender_team=defender_team_eff,
         pre_dmg_defender_hp~,
+        extra_live=dmg_cache.extra_live,
       )
     }
   }
@@ -4281,6 +4298,7 @@ pub fn switching_game_winrate_stats(
         let cache : @hashmap.HashMap[SwitchingGameState, Double] = @hashmap.HashMap([])
         let stats = new_stats_with_progress(progress, dp_log_every)
         let dmg_cache = new_damage_cache(disk~)
+        arm_v130_cache(dmg_cache, my_team, opp_team)
         let mut v = 0.0
         for snap in snaps {
           let my_ranks = state.my_ranks.copy()
@@ -4329,6 +4347,7 @@ pub fn switching_game_winrate_stats(
   let cache : @hashmap.HashMap[SwitchingGameState, Double] = @hashmap.HashMap([])
   let stats = new_stats_with_progress(progress, dp_log_every)
   let dmg_cache = new_damage_cache(disk~)
+  arm_v130_cache(dmg_cache, my_team, opp_team)
   let v = value(state, my_team, opp_team, turn_limit, cache, stats, dmg_cache)
   stats.cached_states = cache.length()
   (v, stats, dmg_cache)

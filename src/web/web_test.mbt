@@ -315,3 +315,62 @@ test "stored power counts every raised stage" {
     52, 53, 53, 54, 55, 55, 56, 57, 57, 58, 58, 59, 60, 60, 61, 62,
   ])
 }
+
+///|
+fn with_field(side : Json, key : String, value : Json) -> Json {
+  match side {
+    Object(m) => {
+      let copy : Map[String, Json] = Map([])
+      for k, v in m {
+        copy[k] = v
+      }
+      copy[key] = value
+      Json::object(copy)
+    }
+    _ => abort("side must be an object")
+  }
+}
+
+///|
+test "dynamax doubles the defender's HP without changing the damage" {
+  let attacker = mega_golisopod(
+    ability="かたいツメ",
+    nature="いじっぱり",
+    points=[0, 32, 0, 0, 0, 0],
+    rank=4,
+  )
+  let defender = primarina(nature="ずぶとい", points=[32, 0, 32, 0, 0, 0])
+  let out = ok_result(
+    @web.calc(
+      web_input(
+        attacker,
+        with_field(defender, "dynamax", Json(true)),
+        "きゅうけつ",
+        "むし",
+        "物理",
+        80,
+      ),
+    ),
+  )
+  assert_eq(int_of(field_of(out, "defender_hp")), 374)
+  assert_eq(ints_of(field_of(out, "damages")), [
+    141, 142, 144, 146, 147, 149, 151, 153, 154, 156, 157, 159, 161, 162, 164, 166,
+  ])
+  assert_eq(field_of(out, "ko"), Json("確定3発"))
+}
+
+///|
+test "dynamax must be a boolean when given" {
+  let output = @web.calc(
+    web_input(
+      mega_golisopod(),
+      with_field(primarina(), "dynamax", Json("yes")),
+      "きゅうけつ",
+      "むし",
+      "物理",
+      80,
+    ),
+  )
+  let j = @json.parse(output) catch { _ => abort("output is not json") }
+  assert_eq(field_of(j, "ok"), Json(false))
+}

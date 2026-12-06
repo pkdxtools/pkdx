@@ -1,7 +1,6 @@
 import {
   "pkdxtools/pkdx/src/model",
   "pkdxtools/pkdx/src/types",
-  "pkdxtools/pkdx/src/db",
   "moonbitlang/core/hashset" @hashset,
 }
 
@@ -12,5 +11,3 @@ import {
 import {
   "moonbitlang/core/debug" @debug,
 } for "wbtest"
-
-supported_targets = "native"

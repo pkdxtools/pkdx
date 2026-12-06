@@ -60,13 +60,13 @@ test "shadow: こだわりハチマキ stat mod matches hardcode (physical and s
   let hardcode_phys = @damage.apply_atk_item_stat(
     "こだわりハチマキ", true, "0445", 200,
   )
-  let db_phys = @damage.apply_atk_item_stat_db(effects, true, 200)
+  let db_phys = @damage_items_db.apply_atk_item_stat_db(effects, true, 200)
   assert_true(hardcode_phys == db_phys)
   // Special: hardcoded leaves stat unchanged; DB should match.
   let hardcode_spec = @damage.apply_atk_item_stat(
     "こだわりハチマキ", false, "0445", 200,
   )
-  let db_spec = @damage.apply_atk_item_stat_db(effects, false, 200)
+  let db_spec = @damage_items_db.apply_atk_item_stat_db(effects, false, 200)
   assert_true(hardcode_spec == db_spec)
   @db.close(db)
 }
@@ -86,13 +86,13 @@ test "shadow: いのちのたま final mod matches hardcode (any category)" {
   }
   // Hardcode: 5324 regardless of physical/SE flags.
   let h_phys_se = @damage.get_atk_item_final("いのちのたま", true, true)
-  let d_phys_se = @damage.get_atk_item_final_db(effects, true, true)
+  let d_phys_se = @damage_items_db.get_atk_item_final_db(effects, true, true)
   assert_true(h_phys_se == d_phys_se)
   let h_phys_nse = @damage.get_atk_item_final("いのちのたま", true, false)
-  let d_phys_nse = @damage.get_atk_item_final_db(effects, true, false)
+  let d_phys_nse = @damage_items_db.get_atk_item_final_db(effects, true, false)
   assert_true(h_phys_nse == d_phys_nse)
   let h_spec = @damage.get_atk_item_final("いのちのたま", false, true)
-  let d_spec = @damage.get_atk_item_final_db(effects, false, true)
+  let d_spec = @damage_items_db.get_atk_item_final_db(effects, false, true)
   assert_true(h_spec == d_spec)
   @db.close(db)
 }
@@ -111,7 +111,7 @@ test "shadow: オッカのみ resist berry type matches hardcode" {
     }
   }
   let hardcode_type = @damage.get_resist_berry_type("オッカのみ")
-  let db_type = @damage.get_resist_berry_type_db(effects)
+  let db_type = @damage_items_db.get_resist_berry_type_db(effects)
   assert_true(hardcode_type == db_type)
   @debug.debug_inspect(
     db_type,
@@ -139,12 +139,12 @@ test "shadow: unknown item returns no-op (no effects from DB)" {
   // Empty effects list ⇒ all helpers return identity.
   @debug.debug_inspect(effects.length(), content="0")
   @debug.debug_inspect(
-    @damage.apply_atk_item_stat_db(effects, true, 100),
+    @damage_items_db.apply_atk_item_stat_db(effects, true, 100),
     content="100",
   )
-  @debug.debug_inspect(@damage.get_atk_item_final_db(effects, true, true), content="0")
+  @debug.debug_inspect(@damage_items_db.get_atk_item_final_db(effects, true, true), content="0")
   @debug.debug_inspect(
-    @damage.get_resist_berry_type_db(effects),
+    @damage_items_db.get_resist_berry_type_db(effects),
     content=(
       #|""
     ),
@@ -171,7 +171,7 @@ test "shadow: empty item name returns no-op" {
     content="100",
   )
   @debug.debug_inspect(
-    @damage.apply_atk_item_stat_db(effects, true, 100),
+    @damage_items_db.apply_atk_item_stat_db(effects, true, 100),
     content="100",
   )
   @db.close(db)

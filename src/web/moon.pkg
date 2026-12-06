@@ -1,0 +1,9 @@
+import {
+  "pkdxtools/pkdx/src/model",
+  "pkdxtools/pkdx/src/damage",
+  "moonbitlang/core/json",
+}
+
+options(
+  link: { "js": { "exports": [ "calc" ], "format": "esm" } },
+)

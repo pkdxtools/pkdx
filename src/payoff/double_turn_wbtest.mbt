@@ -48,6 +48,7 @@ test "double move mean applies the spread modifier" {
 
 ///|
 test "earthquake hits the ally for the doubles mean" {
+  crit_override(Some(false))
   let eq = mk_move("じしん", "じめん", @model.Physical, 100)
   let user = dt_mon("User", "じめん", 300, 160, 100, 70, 90, 200, eq)
   let ally = dt_status("Ally", 40, 300)
@@ -72,6 +73,7 @@ test "earthquake hits the ally for the doubles mean" {
   assert_true(my_hp[0] == 300)
   assert_true(my_hp[1] == 300 - mean)
   assert_true(opp_hp[0] == 300 - double_move_mean(user, foe_l, eq))
+  crit_override(None)
 }
 
 ///|
@@ -102,6 +104,7 @@ test "a pokemon koed earlier does not act" {
 
 ///|
 test "fainted chosen foe redirects to the other living foe" {
+  crit_override(Some(false))
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 200)
   let fast = dt_mon("Fast", "ノーマル", 200, 200, 100, 80, 80, 180, hit)
   let slow = dt_mon("Slow", "ノーマル", 200, 140, 100, 80, 80, 90, hit)
@@ -125,6 +128,7 @@ test "fainted chosen foe redirects to the other living foe" {
   assert_true(opp_hp[0] == 0)
   assert_true(before > 0)
   assert_true(opp_hp[1] == 400 - before)
+  crit_override(None)
 }
 
 ///|

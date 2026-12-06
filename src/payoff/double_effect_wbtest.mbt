@@ -121,6 +121,7 @@ test "double effect flags stay off when nobody has flinch or rank moves" {
 
 ///|
 test "double effect faster flinch stops the slower attack" {
+  crit_override(Some(false))
   let bite = de_flinch("かみつく", 40, 100, 0)
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 80)
   let me = de_mon("Me", "ノーマル", 220, 120, 80, 40, 80, 200, bite)
@@ -151,10 +152,12 @@ test "double effect faster flinch stops the slower attack" {
   assert_true(back > 0)
   @debug.assert_eq(slow.my_hp[0], 220 - back)
   @debug.assert_eq(slow.opp_hp[0], 200 - double_move_mean(slow_me, fast_foe, bite))
+  crit_override(None)
 }
 
 ///|
 test "double effect spread flinch is independent and inner focus still moves" {
+  crit_override(Some(false))
   let slide = de_flinch("いわなだれ", 40, 100, 0)
   let strong = mk_move("たいあたり", "ノーマル", @model.Physical, 90)
   let weak = mk_move("たいあたり", "ノーマル", @model.Physical, 40)
@@ -176,10 +179,12 @@ test "double effect spread flinch is independent and inner focus still moves" {
   @debug.assert_eq(field.my_hp[0], 240 - d_focus)
   @debug.assert_eq(field.opp_hp[0], 200 - double_move_mean(me, focus, slide))
   @debug.assert_eq(field.opp_hp[1], 200 - double_move_mean(me, plain, slide))
+  crit_override(None)
 }
 
 ///|
 test "double effect sheer force and shield dust block flinch" {
+  crit_override(Some(false))
   let bite = de_flinch("かみつく", 40, 100, 0)
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 70)
   let sheer = de_mon(
@@ -202,6 +207,7 @@ test "double effect sheer force and shield dust block flinch" {
   assert_true(back > 0)
   @debug.assert_eq(field.my_hp[0], 220 - back)
   assert_true(field.opp_hp[0] < 200)
+  crit_override(None)
 }
 
 ///|
@@ -244,6 +250,7 @@ test "double effect steadfast boosts speed only when the flinch stops the action
 
 ///|
 test "double effect fake out and first impression only work on the fresh turn" {
+  crit_override(Some(false))
   let fake = de_flinch("ねこだまし", 40, 100, 3)
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 80)
   let me = de_mon("Me", "ノーマル", 220, 110, 80, 40, 80, 80, fake)
@@ -283,10 +290,12 @@ test "double effect fake out and first impression only work on the fresh turn" {
     Some(@doubles.Use(0)), None,
   )
   @debug.assert_eq(b.opp_hp[0], a.opp_hp[0])
+  crit_override(None)
 }
 
 ///|
 test "double effect upper hand fails without priority and against a switch" {
+  crit_override(Some(false))
   let hand = de_flinch("はやてがえし", 70, 100, 3)
   let splash = dst_splash()
   let mach = mk_move("マッハパンチ", "かくとう", @model.Physical, 40, priority=1)
@@ -325,6 +334,7 @@ test "double effect upper hand fails without priority and against a switch" {
   assert_true(back > 0)
   @debug.assert_eq(first.my_hp[0], 220 - back)
   @debug.assert_eq(first.opp_hp[0], 200 - double_move_mean(me, fast, hand))
+  crit_override(None)
 }
 
 ///|

@@ -132,6 +132,7 @@ test "immune accuracy: a ground lead switching to a ghost does not roll jump kic
 /// ghost bench switches in and back out; jump kick must still be able to miss
 /// the ground it actually hits. The value is the pre-#223 `pkdx select` cell.
 test "immune accuracy: reckless HJK cell matches the pre-regression select value" {
+  crit_override(Some(false))
   let hjk = isw_jump()
   let splash = isw_splash()
   let axe = mk_move("かかとおとし", "かくとう", @model.Physical, 120, accuracy=90)
@@ -151,6 +152,7 @@ test "immune accuracy: reckless HJK cell matches the pre-regression select value
   ]
   let v = switching_game_winrate(mine, opp, 3)
   assert_true(isw_near(v, -0.08800084874647274))
+  crit_override(None)
 }
 
 ///|

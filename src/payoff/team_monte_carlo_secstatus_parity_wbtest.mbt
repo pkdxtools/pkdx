@@ -269,6 +269,7 @@ test "mc ss: Misty Terrain blocks a grounded target's secondary; Electric Terrai
 /// 火傷は遅い側の物理攻撃を半減させる (行動時点の後攻 `atk_burn`)。STAB 付きの同種 fixture では
 /// 対照の DP / MC が既に一致しない領域があるので (本 PR の範囲外)、STAB を外している。
 test "ss DP/MC parity: 30% burn secondary against a slower Tackle target" {
+  crit_override(Some(false))
   let burn_special = sss_move(
     "かえんほうしゃ",
     "ほのお",
@@ -290,11 +291,13 @@ test "ss DP/MC parity: 30% burn secondary against a slower Tackle target" {
   assert_true((dp_burn - dp_control).abs() > 0.005)
   assert_true((dp_burn - mc_burn).abs() < 0.02)
   assert_true((dp_control - mc_control).abs() < 0.02)
+  crit_override(None)
 }
 
 ///|
 /// りんぷん の対象では追加効果が付かないので、DP / MC とも対照 (追加効果なし) と一致する。
 test "ss DP/MC parity: a Shield Dust target makes the 30% burn a no-op (equals the control)" {
+  crit_override(Some(false))
   let burn_special = sss_move(
     "かえんほうしゃ",
     "ほのお",
@@ -315,6 +318,7 @@ test "ss DP/MC parity: a Shield Dust target makes the 30% burn a no-op (equals t
   assert_true((dp_shed - dp_control).abs() < 1.0e-9)
   assert_true((dp_shed - mc_shed).abs() < 0.02)
   assert_true((dp_control - mc_control).abs() < 0.02)
+  crit_override(None)
 }
 
 ///|

@@ -156,6 +156,7 @@ test "full paralysis is between always acting and never acting" {
 
 ///|
 test "burn halves a later physical hit" {
+  crit_override(Some(false))
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 80)
   let me = dst_mon("Me", "ノーマル", 300, 40, 100, 40, 100, 180, dst_wisp())
   let opp = dst_mon("Opp", "ノーマル", 220, 160, 80, 40, 80, 40, hit)
@@ -165,10 +166,12 @@ test "burn halves a later physical hit" {
   assert_true(burned == raw / 2 && burned > 0)
   assert_true(field.my_hp[0] == 300 - burned)
   assert_true(status_code_at(field, false, 0) == encode_status(@model.Burn))
+  crit_override(None)
 }
 
 ///|
 test "type and ability immunities block status but not damage" {
+  crit_override(Some(false))
   let wave = mk_move(
     "でんじは",
     "でんき",
@@ -218,6 +221,7 @@ test "type and ability immunities block status but not damage" {
   assert_true(status_code_at(dust_field, false, 0) == 0)
   assert_true(status_code_at(open_field, false, 0) == encode_status(@model.Burn))
   assert_true(open_field.opp_hp[0] == 200 - dmg - 200 / 16)
+  crit_override(None)
 }
 
 ///|

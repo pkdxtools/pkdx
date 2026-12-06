@@ -46,6 +46,7 @@ fn dg_has(names : Array[String], name : String) -> Bool {
 
 ///|
 test "priority 0 protect does not block a faster hit" {
+  crit_override(Some(false))
   let wall = mk_move("まもる", "ノーマル", @model.Status, 0, priority=0)
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 80)
   let me = dt_mon("Me", "ノーマル", 180, 40, 80, 40, 80, 20, wall)
@@ -64,6 +65,7 @@ test "priority 0 protect does not block a faster hit" {
   let dmg = double_move_mean(opp, me, hit)
   assert_true(dmg > 0)
   assert_true(my_hp[0] == 180 - dmg)
+  crit_override(None)
 }
 
 ///|
@@ -93,6 +95,7 @@ test "protect and detect at priority 4 block and set stall to 1" {
 
 ///|
 test "opening stall makes the next protect succeed with probability 1/3" {
+  crit_override(Some(false))
   let wall = mk_move("まもる", "ノーマル", @model.Status, 0, priority=4)
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 90)
   let me = dt_mon("Me", "ノーマル", 200, 40, 70, 40, 70, 30, wall)
@@ -121,6 +124,7 @@ test "opening stall makes the next protect succeed with probability 1/3" {
   let expect = (1.0 / 3.0) * full + (2.0 / 3.0) * hurt
   assert_true(dmg > 0 && dmg < 200)
   assert_true(dg_gap(v, expect) < 1.0e-9)
+  crit_override(None)
 }
 
 ///|
@@ -228,6 +232,7 @@ test "spiky shield chips a contact hit and magic guard takes none" {
 
 ///|
 test "unseen fist deals a quarter through protect" {
+  crit_override(Some(false))
   let wall = mk_move("まもる", "ノーマル", @model.Status, 0, priority=4)
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 80)
   let me = dt_mon("Me", "ノーマル", 220, 40, 90, 40, 90, 20, wall)
@@ -251,10 +256,12 @@ test "unseen fist deals a quarter through protect" {
   )
   let full = double_move_mean(opp, me, hit)
   assert_true(my_hp[0] == 220 - @damage.round5(full, 1024))
+  crit_override(None)
 }
 
 ///|
 test "feint and shadow force break protect and keep stall" {
+  crit_override(Some(false))
   let wall = mk_move("まもる", "ノーマル", @model.Status, 0, priority=4)
   let me = dt_mon("Me", "ノーマル", 200, 40, 80, 40, 80, 20, wall)
   let feint = mk_move("フェイント", "ノーマル", @model.Physical, 30, priority=2)
@@ -292,10 +299,12 @@ test "feint and shadow force break protect and keep stall" {
   let dive_dmg = double_move_mean(foe_dive, me, dive)
   assert_true(dive_field.my_hp[0] == 200 - dive_dmg)
   assert_true(dive_field.stall[0] == 1)
+  crit_override(None)
 }
 
 ///|
 test "helping hand multiplies the ally power by 1.5 before the formula" {
+  crit_override(Some(false))
   let hand = mk_move("てだすけ", "ノーマル", @model.Status, 0, priority=5)
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 80)
   let helper = dt_mon("Help", "ノーマル", 180, 40, 80, 40, 80, 40, hand)
@@ -337,10 +346,12 @@ test "helping hand multiplies the ally power by 1.5 before the formula" {
     None,
   )
   assert_true(late_hp[0] == 220 - plain)
+  crit_override(None)
 }
 
 ///|
 test "wide guard blocks spread moves into the ally side only" {
+  crit_override(Some(false))
   let quake = mk_move("じしん", "じめん", @model.Physical, 100)
   let wide_mv = mk_move("ワイドガード", "いわ", @model.Status, 0, priority=3)
   let user = dt_mon("Quake", "じめん", 240, 150, 90, 40, 90, 80, quake)
@@ -381,6 +392,7 @@ test "wide guard blocks spread moves into the ally side only" {
   let poke_dmg = double_move_mean(single, ally, poke)
   assert_true(poke_dmg > 0)
   assert_true(poked[1] == 200 - poke_dmg)
+  crit_override(None)
 }
 
 ///|
@@ -437,6 +449,7 @@ test "wide guard ignores the protect stall counter and resets it" {
 
 ///|
 test "feint removes wide guard for a later spread" {
+  crit_override(Some(false))
   let quake = mk_move("じしん", "じめん", @model.Physical, 100)
   let wide_mv = mk_move("ワイドガード", "いわ", @model.Status, 0, priority=3)
   let feint = mk_move("フェイント", "ノーマル", @model.Physical, 30, priority=2)
@@ -461,6 +474,7 @@ test "feint removes wide guard for a later spread" {
   let quake_dmg = double_move_mean(user, ally, quake)
   assert_true(feint_dmg > 0 && quake_dmg > 0)
   assert_true(broken[1] == 200 - feint_dmg - quake_dmg)
+  crit_override(None)
 }
 
 ///|

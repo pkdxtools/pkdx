@@ -261,6 +261,7 @@ test "double damaging confusion below 1 is skipped off the final turn" {
 
 ///|
 test "double attract immobilizes half the time and fails on gender, oblivious, and mental herb" {
+  crit_override(Some(false))
   let me = {
     ..de_mon("Me", "ノーマル", 280, 40, 100, 40, 90, 180, dv_attract()),
     gender: Gender::Male,
@@ -310,6 +311,7 @@ test "double attract immobilizes half the time and fails on gender, oblivious, a
     None, Some(@doubles.Use(0)), None,
   )
   @debug.assert_eq(nibble_at(second.attract, 2), 1)
+  crit_override(None)
 }
 
 ///|

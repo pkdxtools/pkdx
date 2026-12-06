@@ -65,6 +65,7 @@ fn dc_parity_mc(
 /// いかくで A -1 → まけんき 攻撃 +2 (実効 A +1)。plain (特性なし) は A -1 のまま
 /// なので、攻撃ダメージが大きく違う。
 test "select DP/MC parity: Defiant reacts to lead Intimidate (own side)" {
+  crit_override(Some(false))
   let own = [dc_attacker("まけんき")]
   let own_plain = [dc_attacker("")]
   let opp = [dc_intimidator()]
@@ -74,12 +75,14 @@ test "select DP/MC parity: Defiant reacts to lead Intimidate (own side)" {
   assert_true(dp - dp_plain > 0.03)
   let mc = dc_parity_mc(own, opp, 2, 74001UL)
   assert_true((dp - mc).abs() < 0.03)
+  crit_override(None)
 }
 
 ///|
 /// **Case 2 (opp まけんき × own いかく)**: Case 1 の対称。相手側の まけんき が
 /// own のいかくで攻撃 +1 になるので、own の value は plain 相手より下がる。
 test "select DP/MC parity: Defiant reacts to lead Intimidate (opp side)" {
+  crit_override(Some(false))
   let opp = [dc_attacker("まけんき")]
   let opp_plain = [dc_attacker("")]
   let own = [dc_intimidator()]
@@ -88,6 +91,7 @@ test "select DP/MC parity: Defiant reacts to lead Intimidate (opp side)" {
   assert_true(dp_plain - dp > 0.03)
   let mc = dc_parity_mc(own, opp, 2, 74002UL)
   assert_true((dp - mc).abs() < 0.03)
+  crit_override(None)
 }
 
 ///|
@@ -110,6 +114,7 @@ test "select DP/MC parity: Competitive raises SpA after lead Intimidate (own sid
 /// MC は `apply_stat_effects` で、同じ反応 helper を通ることを pin する。
 /// 相手は素早さ 60 で後攻。2 ターン目の攻撃から反応の効果が出る。
 test "select DP/MC parity: Defiant reacts to opponent's Growl (own side)" {
+  crit_override(Some(false))
   let growl = mk_move("なきごえ", "ノーマル", @model.Status, 0, stat_effects=[
     @model.StatEffect::{ stat: 0, delta: -1, target: 1 },
   ])
@@ -122,6 +127,7 @@ test "select DP/MC parity: Defiant reacts to opponent's Growl (own side)" {
   assert_true(dp - dp_plain > 0.03)
   let mc = dc_parity_mc(own, opp, 2, 74004UL)
   assert_true((dp - mc).abs() < 0.03)
+  crit_override(None)
 }
 
 ///|

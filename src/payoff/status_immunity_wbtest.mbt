@@ -438,6 +438,7 @@ fn simm_pair(
 
 ///|
 test "status immunity DP/MC parity: じゅうなん makes Thunder Wave a no-op (< 0.02)" {
+  crit_override(Some(false))
   let wave = ss_move(
     "でんじは",
     "でんき",
@@ -451,6 +452,7 @@ test "status immunity DP/MC parity: じゅうなん makes Thunder Wave a no-op (
   assert_true((dp_open - dp_limber).abs() > 0.005)
   assert_true((dp_open - mc_open).abs() < 0.02)
   assert_true((dp_limber - mc_limber).abs() < 0.02)
+  crit_override(None)
 }
 
 ///|
@@ -475,6 +477,7 @@ test "status immunity DP/MC parity: すいほう makes a 30% burn secondary a no
 
 ///|
 test "status immunity DP/MC parity: リーフガード blocks 30% burn only in sun (< 0.02)" {
+  crit_override(Some(false))
   let burn = ss_move(
     "かえんほうしゃ",
     "ほのお",
@@ -500,4 +503,5 @@ test "status immunity DP/MC parity: リーフガード blocks 30% burn only in s
   assert_true((dp_sun - mc_sun).abs() < 0.02)
   assert_true((dp_sun_plain - mc_sun_plain).abs() < 0.02)
   assert_true((dp_clear - mc_clear).abs() < 0.02)
+  crit_override(None)
 }

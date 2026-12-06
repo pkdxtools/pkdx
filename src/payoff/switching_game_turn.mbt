@@ -459,6 +459,8 @@ priv struct TurnWorkspace {
   opp_status : Array[@model.StatusCondition]
   my_must_recharge : Array[Bool]
   opp_must_recharge : Array[Bool]
+  my_crit_boost : Array[Int]
+  opp_crit_boost : Array[Int]
   my_item_consumed : Array[Bool]
   opp_item_consumed : Array[Bool]
   // ばけのかわ per-slot 消費フラグ (SwitchingGameState と同構造)。ws round-trip
@@ -555,7 +557,9 @@ fn ws_from_state(state : SwitchingGameState) -> TurnWorkspace {
     my_status: state.my_status.copy(),
     opp_status: state.opp_status.copy(),
     my_must_recharge: state.my_must_recharge.copy(),
+    my_crit_boost: state.my_crit_boost.copy(),
     opp_must_recharge: state.opp_must_recharge.copy(),
+    opp_crit_boost: state.opp_crit_boost.copy(),
     my_item_consumed: state.my_item_consumed.copy(),
     opp_item_consumed: state.opp_item_consumed.copy(),
     my_disguise_busted: state.my_disguise_busted.copy(),
@@ -631,7 +635,9 @@ fn ws_to_state(ws : TurnWorkspace, bump_turn~ : Bool) -> SwitchingGameState {
     my_status: ws.my_status.copy(),
     opp_status: ws.opp_status.copy(),
     my_must_recharge: ws.my_must_recharge.copy(),
+    my_crit_boost: ws.my_crit_boost.copy(),
     opp_must_recharge: ws.opp_must_recharge.copy(),
+    opp_crit_boost: ws.opp_crit_boost.copy(),
     my_item_consumed: ws.my_item_consumed.copy(),
     opp_item_consumed: ws.opp_item_consumed.copy(),
     my_disguise_busted: ws.my_disguise_busted.copy(),
@@ -1123,6 +1129,14 @@ fn resolve_attacker_leg(
     atk_flash_fire~,
     def_flash_fire~,
     wall=hit_wall,
+    atk_crit_boost=crit_boost_at(
+      if attacker_is_me { ws.my_crit_boost } else { ws.opp_crit_boost },
+      attacker_active,
+    ),
+    def_poisoned=is_poisoned_at(
+      if attacker_is_me { ws.opp_status } else { ws.my_status },
+      defender_active,
+    ),
     atk_hp=if attacker_is_me { ws.my_hps[ws.my_active] } else { ws.opp_hps[ws.opp_active] },
     def_hp=pre_dmg_defender_hp,
   )
@@ -1361,7 +1375,9 @@ fn clone_state(
     my_status: state.my_status.copy(),
     opp_status: state.opp_status.copy(),
     my_must_recharge: state.my_must_recharge.copy(),
+    my_crit_boost: state.my_crit_boost.copy(),
     opp_must_recharge: state.opp_must_recharge.copy(),
+    opp_crit_boost: state.opp_crit_boost.copy(),
     my_item_consumed: state.my_item_consumed.copy(),
     opp_item_consumed: state.opp_item_consumed.copy(),
     my_disguise_busted: state.my_disguise_busted.copy(),
@@ -1596,6 +1612,8 @@ pub fn transition_with_cache(
   let opp_status_new = state.opp_status.copy()
   let my_must_recharge_new = state.my_must_recharge.copy()
   let opp_must_recharge_new = state.opp_must_recharge.copy()
+  let my_crit_boost_new = state.my_crit_boost.copy()
+  let opp_crit_boost_new = state.opp_crit_boost.copy()
   let my_item_consumed_new = state.my_item_consumed.copy()
   let opp_item_consumed_new = state.opp_item_consumed.copy()
   let my_moves_used_new = state.my_moves_used.copy()
@@ -1697,7 +1715,9 @@ pub fn transition_with_cache(
       }
       // もらいび状態は出ていく slot で消える (volatile)。メガでは消さない。
       clear_flash_fire_slot(my_flash_fire_new, state.my_active)
+      clear_crit_boost_slot(my_crit_boost_new, state.my_active)
       clear_flash_fire_slot(opp_flash_fire_new, state.opp_active)
+      clear_crit_boost_slot(opp_crit_boost_new, state.opp_active)
       // Stage 4: switched-out slot の Protean/Libero ロックを解除。再登場時に
       // 未発動 ("") へ戻すことで新しいタイプで再発動できる。leech_seeded と
       // 同じ境界ガード・同じ index で出ていくスロットをリセットする。
@@ -1793,6 +1813,7 @@ pub fn transition_with_cache(
         my_leech_seeded_new[state.my_active] = false
       }
       clear_flash_fire_slot(my_flash_fire_new, state.my_active)
+      clear_crit_boost_slot(my_crit_boost_new, state.my_active)
       // Stage 4: switched-out my slot の Protean/Libero ロックを解除。
       if state.my_active < my_protean_locked_new.length() {
         my_protean_locked_new[state.my_active] = ""
@@ -1854,6 +1875,7 @@ pub fn transition_with_cache(
         opp_leech_seeded_new[state.opp_active] = false
       }
       clear_flash_fire_slot(opp_flash_fire_new, state.opp_active)
+      clear_crit_boost_slot(opp_crit_boost_new, state.opp_active)
       // Stage 4: switched-out opp slot の Protean/Libero ロックを解除。
       if state.opp_active < opp_protean_locked_new.length() {
         opp_protean_locked_new[state.opp_active] = ""
@@ -2022,7 +2044,9 @@ pub fn transition_with_cache(
           my_status: my_status_new,
           opp_status: opp_status_new,
           my_must_recharge: my_must_recharge_new,
+          my_crit_boost: my_crit_boost_new,
           opp_must_recharge: opp_must_recharge_new,
+          opp_crit_boost: opp_crit_boost_new,
           my_item_consumed: my_i,
           opp_item_consumed: opp_i,
           my_disguise_busted: state.my_disguise_busted.copy(),
@@ -2109,7 +2133,9 @@ pub fn transition_with_cache(
     my_status: my_status_new,
     opp_status: opp_status_new,
     my_must_recharge: my_must_recharge_new,
+    my_crit_boost: my_crit_boost_new,
     opp_must_recharge: opp_must_recharge_new,
+    opp_crit_boost: opp_crit_boost_new,
     my_item_consumed: my_item_consumed_new,
     opp_item_consumed: opp_item_consumed_new,
     // ばけのかわ: transition では剥がれ状態を書き換えず、そのまま持ち越す
@@ -2337,6 +2363,13 @@ pub fn transition_with_cache(
           )
         None => ()
       }
+      match focus_energy_or_none(base_state, attacker_is_me, attacker_slot, used_move) {
+        Some(outs) =>
+          return settle_fresh_outcomes(
+            outs, state.my_fresh, state.opp_fresh, my_action, opp_action,
+          )
+        None => ()
+      }
       let attacker_burn = if attacker_is_me {
         is_burned(state.my_status[state.my_active])
       } else {
@@ -2408,6 +2441,14 @@ pub fn transition_with_cache(
         def_disguise_intact~,
         atk_flash_fire~,
         def_flash_fire~,
+        atk_crit_boost=crit_boost_at(
+          if attacker_is_me { base_state.my_crit_boost } else { base_state.opp_crit_boost },
+          attacker_slot,
+        ),
+        def_poisoned=is_poisoned_at(
+          if attacker_is_me { base_state.opp_status } else { base_state.my_status },
+          target_slot,
+        ),
         atk_hp=if attacker_is_me {
           base_state.my_hps[attacker_slot]
         } else {
@@ -2636,7 +2677,9 @@ fn pass_turn_state(
     my_status,
     opp_status,
     my_must_recharge: state.my_must_recharge.copy(),
+    my_crit_boost: state.my_crit_boost.copy(),
     opp_must_recharge: state.opp_must_recharge.copy(),
+    opp_crit_boost: state.opp_crit_boost.copy(),
     my_item_consumed: state.my_item_consumed.copy(),
     opp_item_consumed: state.opp_item_consumed.copy(),
     my_disguise_busted: state.my_disguise_busted.copy(),
@@ -2950,7 +2993,9 @@ pub fn attempt_turn_with_cache(
           oa.post_status,
         ),
         my_must_recharge: state.my_must_recharge,
+        my_crit_boost: state.my_crit_boost.copy(),
         opp_must_recharge: state.opp_must_recharge,
+        opp_crit_boost: state.opp_crit_boost.copy(),
         my_item_consumed: state.my_item_consumed,
         opp_item_consumed: state.opp_item_consumed,
         my_disguise_busted: state.my_disguise_busted,
@@ -3298,6 +3343,8 @@ fn partial_act_outcomes(
   let opp_megaed = state.opp_megaed.copy()
   let my_must_recharge = state.my_must_recharge.copy()
   let opp_must_recharge = state.opp_must_recharge.copy()
+  let my_crit_boost = state.my_crit_boost.copy()
+  let opp_crit_boost = state.opp_crit_boost.copy()
   let my_item_consumed = state.my_item_consumed.copy()
   let opp_item_consumed = state.opp_item_consumed.copy()
   let my_moves_used = state.my_moves_used.copy()
@@ -3347,6 +3394,7 @@ fn partial_act_outcomes(
         my_protean_locked[state.my_active] = ""
       }
       clear_flash_fire_slot(my_flash_fire, state.my_active)
+      clear_crit_boost_slot(my_crit_boost, state.my_active)
       clear_traced_slot(my_traced, state.my_active)
       // 再生力: 自分の出ていく slot。相手が skip でも交代で回復する。
       apply_regenerator_switch_out(
@@ -3393,6 +3441,7 @@ fn partial_act_outcomes(
         opp_protean_locked[state.opp_active] = ""
       }
       clear_flash_fire_slot(opp_flash_fire, state.opp_active)
+      clear_crit_boost_slot(opp_crit_boost, state.opp_active)
       clear_traced_slot(opp_traced, state.opp_active)
       // 再生力: 相手の出ていく slot。自分が skip でも交代で回復する。
       apply_regenerator_switch_out(
@@ -3484,6 +3533,8 @@ fn partial_act_outcomes(
     opp_status: opp_status_copy,
     my_must_recharge,
     opp_must_recharge,
+    my_crit_boost,
+    opp_crit_boost,
     my_item_consumed,
     opp_item_consumed,
     // ばけのかわ: partial-act でも剥がれ状態は書き換えず持ち越す。bust 書き込み
@@ -3694,6 +3745,10 @@ fn partial_act_outcomes(
         Some(outs) => return outs
         None => ()
       }
+      match focus_energy_or_none(base_state, attacker_is_me, attacker_slot, used_move) {
+        Some(outs) => return outs
+        None => ()
+      }
       let attacker_burn = if attacker_is_me {
         is_burned(state.my_status[state.my_active])
       } else {
@@ -3765,6 +3820,14 @@ fn partial_act_outcomes(
         def_disguise_intact~,
         atk_flash_fire~,
         def_flash_fire~,
+        atk_crit_boost=crit_boost_at(
+          if attacker_is_me { base_state.my_crit_boost } else { base_state.opp_crit_boost },
+          attacker_slot,
+        ),
+        def_poisoned=is_poisoned_at(
+          if attacker_is_me { base_state.opp_status } else { base_state.my_status },
+          target_slot,
+        ),
         atk_hp=if attacker_is_me {
           base_state.my_hps[attacker_slot]
         } else {
@@ -4215,7 +4278,9 @@ pub fn switching_game_winrate_stats(
     my_status: zero_status(my_team.length()),
     opp_status: zero_status(opp_team.length()),
     my_must_recharge: Array::make(my_team.length(), false),
+    my_crit_boost: Array::make(my_team.length(), 0),
     opp_must_recharge: Array::make(opp_team.length(), false),
+    opp_crit_boost: Array::make(opp_team.length(), 0),
     my_item_consumed: Array::make(my_team.length(), false),
     opp_item_consumed: Array::make(opp_team.length(), false),
     my_disguise_busted: Array::make(my_team.length(), false),

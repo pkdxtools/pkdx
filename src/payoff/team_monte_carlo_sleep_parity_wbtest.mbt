@@ -264,6 +264,7 @@ test "sleep DP/MC parity: Rest (RestSleep) heals and sleeps 2 attempts" {
 /// ねむりの規則 (1 回目確定、2 回目 1/3、3 回目確定)。Drowsy は着弾ターンに行動を
 /// 止めないため、同ターンの再付与による順序近似は入らない。対照 (`nop`) は眠らせない。
 test "sleep DP/MC parity: Yawn -> Sleep(2) follows the normal rule" {
+  crit_override(Some(false))
   let yawn = slm_move(
     "あくび",
     @model.Status,
@@ -285,4 +286,5 @@ test "sleep DP/MC parity: Yawn -> Sleep(2) follows the normal rule" {
   assert_true((mc_yawn - mc_control).abs() > 0.05)
   assert_true((dp_yawn - mc_yawn).abs() < 0.02)
   assert_true((dp_control - mc_control).abs() < 0.02)
+  crit_override(None)
 }

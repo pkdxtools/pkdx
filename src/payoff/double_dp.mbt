@@ -109,6 +109,9 @@ priv struct DoubleDpKey {
   bs : Int
   ty : Int
   ff : Int
+  // 急所ブースト 4 スロット (`pack_crit_boosts`)。きあいだめ / ドラゴンエールの有無で
+  // 後続の攻撃の急所率が変わるため、メモ化キーに入れる。
+  cr : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -190,6 +193,7 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     bs: s.bind_src,
     ty: s.type_lock,
     ff: s.flash,
+    cr: pack_crit_boosts(s),
     turns,
   }
 }
@@ -212,6 +216,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     sw_stall: copy_hp_row(s.sw_stall),
     sw_held: copy_hp_row(s.sw_held),
     ranks: copy_hp_row(s.ranks),
+    crit: copy_hp_row(s.crit),
     entered: copy_hp_row(s.entered),
     follow: copy_hp_row(s.follow),
     rage: copy_hp_row(s.rage),
@@ -253,6 +258,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     if at_or0(s.pos, i) != at_or0(pos, i) {
       reset_status_on_switch_out(next, i, at_or0(s.pos, i))
       clear_flash_slot(next, i)
+      clear_double_crit_slot(next, i)
       clear_volatile_on_leave(next, i, at_or0(s.pos, i))
       clear_bind_on_leave(next, i, at_or0(s.pos, i))
       clear_type_on_leave(next, i)
@@ -447,6 +453,8 @@ fn prune_mean(
   weather : @model.Weather,
   field : @model.Field,
   flash_lit? : Int = -1,
+  crit_boost? : Int = 0,
+  foe_poisoned? : Bool = false,
 ) -> Int {
   let (atk2, foe2, bit) = if flash_lit < 0 {
     (atk, foe, 0)
@@ -466,11 +474,15 @@ fn prune_mean(
       if lit { 1 } else { 0 },
     )
   }
+  let crit = double_crit_key(
+    atk2, foe2, mv, crit_boost, foe_poisoned,
+  )
   if weather == @model.Weather::None && field == @model.Field::None {
-    cached_move_mean(cache, atk2, foe2, mv, stage=stage, atk_flash=bit)
+    cached_move_mean(cache, atk2, foe2, mv, stage=stage, atk_flash=bit, crit~)
   } else {
     board_cached_hit(
       cache, atk2, foe2, mv, stage, false, weather, field, atk_flash=bit,
+      crit~,
     ).dmg
   }
 }
@@ -485,12 +497,15 @@ fn max_vs(
   weather? : @model.Weather = @model.Weather::None,
   field? : @model.Field = @model.Field::None,
   flash_lit? : Int = -1,
+  crit_boost? : Int = 0,
+  foe_poisoned? : Array[Bool] = [],
 ) -> Int {
   let stage = stage_for_move(mv, ranks)
   let mut best = 0
-  for foe in foes {
+  for k in 0..<foes.length() {
     let d = prune_mean(
-      cache, atk, foe, mv, stage, weather, field, flash_lit~,
+      cache, atk, foes[k], mv, stage, weather, field, flash_lit~,
+      crit_boost~, foe_poisoned=flag_at_or_false(foe_poisoned, k),
     )
     if d > best {
       best = d
@@ -512,13 +527,24 @@ fn damages_cover(
   weather? : @model.Weather = @model.Weather::None,
   field? : @model.Field = @model.Field::None,
   flash_lit? : Int = -1,
+  crit_boost? : Int = 0,
+  foe_poisoned? : Array[Bool] = [],
+  ally_poisoned? : Array[Bool] = [],
 ) -> Int {
   let sa = stage_for_move(a, ranks)
   let sb = stage_for_move(b, ranks)
   let mut strict = false
-  for foe in foes {
-    let da = prune_mean(cache, atk, foe, a, sa, weather, field, flash_lit~)
-    let db = prune_mean(cache, atk, foe, b, sb, weather, field, flash_lit~)
+  for k in 0..<foes.length() {
+    let foe = foes[k]
+    let fp = flag_at_or_false(foe_poisoned, k)
+    let da = prune_mean(
+      cache, atk, foe, a, sa, weather, field, flash_lit~,
+      crit_boost~, foe_poisoned=fp,
+    )
+    let db = prune_mean(
+      cache, atk, foe, b, sb, weather, field, flash_lit~,
+      crit_boost~, foe_poisoned=fp,
+    )
     if da < db {
       return -1
     }
@@ -527,9 +553,17 @@ fn damages_cover(
     }
   }
   if !foe_only {
-    for ally in allies {
-      let da = prune_mean(cache, atk, ally, a, sa, weather, field, flash_lit~)
-      let db = prune_mean(cache, atk, ally, b, sb, weather, field, flash_lit~)
+    for k in 0..<allies.length() {
+      let ally = allies[k]
+      let ap = flag_at_or_false(ally_poisoned, k)
+      let da = prune_mean(
+        cache, atk, ally, a, sa, weather, field, flash_lit~,
+        crit_boost~, foe_poisoned=ap,
+      )
+      let db = prune_mean(
+        cache, atk, ally, b, sb, weather, field, flash_lit~,
+        crit_boost~, foe_poisoned=ap,
+      )
       if da > db {
         return -1
       }
@@ -567,6 +601,9 @@ fn prune_slot_actions(
   weather? : @model.Weather = @model.Weather::None,
   field? : @model.Field = @model.Field::None,
   flash_lit? : Int = -1,
+  crit_boost? : Int = 0,
+  foe_poisoned? : Array[Bool] = [],
+  ally_poisoned? : Array[Bool] = [],
 ) -> Array[@doubles.DoubleAction] {
   let n = actions.length()
   if n == 0 {
@@ -580,7 +617,7 @@ fn prune_slot_actions(
       None => ()
       Some(mv) =>
         if foe_only_code(action_code_of(targets, actions[i])) &&
-          max_vs(cache, view, mv, foes, ranks, weather~, field~, flash_lit~) > 0 {
+          max_vs(cache, view, mv, foes, ranks, weather~, field~, flash_lit~, crit_boost~, foe_poisoned~) > 0 {
           any_safe = true
         }
     }
@@ -606,7 +643,7 @@ fn prune_slot_actions(
             let blank = !is_keep &&
               (mv.category == @model.Status ||
                 (foe_only_code(code) &&
-                  max_vs(cache, view, mv, foes, ranks, weather~, field~, flash_lit~) == 0))
+                  max_vs(cache, view, mv, foes, ranks, weather~, field~, flash_lit~, crit_boost~, foe_poisoned~) == 0))
             if blank {
               let mega = action_declares_mega(actions[i])
               let kept = if mega { kept_mega } else { kept_plain }
@@ -682,7 +719,8 @@ fn prune_slot_actions(
                   chosen_index_of(actions[k]) == chosen_i {
                   let rel = damages_cover(
                     cache, view_i, mk, mi, foes, allies, true, ranks, weather~,
-                    field~, flash_lit~,
+                    field~, flash_lit~, crit_boost~, foe_poisoned~,
+                    ally_poisoned~,
                   )
                   let same = same_status_effect(mk, mi)
                   let covered = secondary_covered_by(mk, mi) &&
@@ -825,6 +863,18 @@ fn prune_one_slot(
   } else {
     flag_at(state.flash, slot_index(slot))
   }
+  // foes / allies と同じ側・同じ順 (living_battle_mons) で毒フラグを作る。
+  let crit_boost = double_crit_at(state, slot_index(slot))
+  let foe_poisoned = if is_me {
+    double_side_poison(state, false, state.opp_hp, opp.length())
+  } else {
+    double_side_poison(state, true, state.my_hp, my.length())
+  }
+  let ally_poisoned = if is_me {
+    double_side_poison(state, true, state.my_hp, my.length())
+  } else {
+    double_side_poison(state, false, state.opp_hp, opp.length())
+  }
   if state.board_live == 0 {
     prune_slot_actions(
       cache,
@@ -836,6 +886,9 @@ fn prune_one_slot(
       leaf,
       ranks=read_ranks(state, slot_index(slot)),
       flash_lit~,
+      crit_boost~,
+      foe_poisoned~,
+      ally_poisoned~,
     )
   } else {
     prune_slot_actions(
@@ -850,6 +903,9 @@ fn prune_one_slot(
       weather=state.weather,
       field=state.field,
       flash_lit~,
+      crit_boost~,
+      foe_poisoned~,
+      ally_poisoned~,
     )
   }
 }

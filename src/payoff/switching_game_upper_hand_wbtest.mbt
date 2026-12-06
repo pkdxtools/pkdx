@@ -89,6 +89,7 @@ test "upper hand vs switch fails and does not hit the incoming mon" {
     opp_megaed: [false, false],
     opp_status: [@model.None, @model.None],
     opp_must_recharge: [false, false],
+    opp_crit_boost: [0, 0],
     opp_item_consumed: [false, false],
     opp_disguise_busted: [false, false],
     opp_leech_seeded: [false, false],
@@ -131,6 +132,7 @@ test "upper hand still hits a recharging foe who selected a priority move" {
   let start = {
     ..flch_state(200, 200, @model.None, @model.None),
     opp_must_recharge: [true],
+    opp_crit_boost: [0],
   }
   let outs = flch_turn(start, my_team, opp_team)
   assert_true(flch_close(flch_mass(outs, fn(s) { s.opp_hps[0] < 200 }), 1.0))

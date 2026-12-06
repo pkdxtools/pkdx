@@ -30,6 +30,7 @@
 ///     MC が 2 倍で mismatch)
 ///   - 値が `(0, 0.5)` の非飽和引き分け (`/2` の値域。KO の ±1.0 とは別物)
 test "team_rollout draw scale: MC == DP under shared /2 (ordinary team, deterministic)" {
+  crit_override(Some(false))
   let chipper = mk_pokemon(
     "Chipper", "ノーマル", "", 250, 1, 100, 1, 100, 200,
   )
@@ -54,6 +55,7 @@ test "team_rollout draw scale: MC == DP under shared /2 (ordinary team, determin
   // (旧 `/1` なら同じ引き分けが 2 倍で 0.5 を超えうる)。
   assert_true(mc_a > 0.0)
   assert_true(mc_a < 0.5)
+  crit_override(None)
 }
 
 ///|

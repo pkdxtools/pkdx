@@ -38,6 +38,7 @@ fn ds_actor(
 
 ///|
 test "fast guard blocks priority plus one and not a normal tackle" {
+  crit_override(Some(false))
   let fast_mv = mk_move("ファストガード", "かくとう", @model.Status, 0, priority=3)
   let quick = mk_move("たいあたり", "ノーマル", @model.Physical, 80, priority=1)
   let plain = mk_move("たいあたり", "ノーマル", @model.Physical, 80, priority=0)
@@ -72,10 +73,12 @@ test "fast guard blocks priority plus one and not a normal tackle" {
   assert_true(dmg > 0 && dmg < 190)
   assert_true(blocked[0] == 190)
   assert_true(hit[0] == 190 - dmg)
+  crit_override(None)
 }
 
 ///|
 test "fast guard uses effective priority, including gale wings and prankster" {
+  crit_override(Some(false))
   let fast_mv = mk_move("ファストガード", "かくとう", @model.Status, 0, priority=3)
   let air = mk_move("エアスラッシュ", "ひこう", @model.Special, 75, priority=0)
   let tackle = mk_move("たいあたり", "ノーマル", @model.Physical, 80, priority=0)
@@ -152,10 +155,12 @@ test "fast guard uses effective priority, including gale wings and prankster" {
   assert_true(from_wing[0] == 190)
   assert_true(from_plain[0] == 190 - air_dmg)
   assert_true(from_prank[0] == 190 - tackle_dmg)
+  crit_override(None)
 }
 
 ///|
 test "fast guard ignores protect stall and feint removes it" {
+  crit_override(Some(false))
   let fast_mv = mk_move("ファストガード", "かくとう", @model.Status, 0, priority=3)
   let quick = mk_move("たいあたり", "ノーマル", @model.Physical, 70, priority=1)
   let feint = mk_move("フェイント", "ノーマル", @model.Physical, 30, priority=2)
@@ -222,10 +227,12 @@ test "fast guard ignores protect stall and feint removes it" {
   assert_true(feint_dmg > 0 && quick_dmg > 0)
   assert_true(feint_dmg + quick_dmg < 220)
   assert_true(broken[0] == 220 - feint_dmg - quick_dmg)
+  crit_override(None)
 }
 
 ///|
 test "unseen fist deals one quarter through fast guard" {
+  crit_override(Some(false))
   let fast_mv = mk_move("ファストガード", "かくとう", @model.Status, 0, priority=3)
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 80, priority=1)
   let me = dt_mon("Me", "かくとう", 200, 40, 90, 40, 90, 10, fast_mv)
@@ -256,10 +263,12 @@ test "unseen fist deals one quarter through fast guard" {
   let quarter = @damage.round5(full, 1024)
   assert_true(full > quarter && quarter > 0)
   assert_true(hp[0] == 200 - quarter)
+  crit_override(None)
 }
 
 ///|
 test "endure leaves 1 hp after a chip and shares protect stall" {
+  crit_override(Some(false))
   let endure = mk_move("こらえる", "ノーマル", @model.Status, 0, priority=4)
   let chip_mv = mk_move("たいあたり", "ノーマル", @model.Physical, 40, priority=1)
   let mid = mk_move("たいあたり", "ノーマル", @model.Physical, 80, priority=0)
@@ -336,10 +345,12 @@ test "endure leaves 1 hp after a chip and shares protect stall" {
   let live_v = double_terminal(lived, my, smash_side)
   let expect = (1.0 / 3.0) * live_v + (2.0 / 3.0) * ko
   assert_true(ds_gap(mixed, expect) < 1.0e-9)
+  crit_override(None)
 }
 
 ///|
 test "ally switch sends a chosen target into the pokemon now there" {
+  crit_override(Some(false))
   let swap_mv = mk_move("サイドチェンジ", "エスパー", @model.Status, 0, priority=2)
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 80, priority=0)
   let frail = dt_mon("Frail", "ノーマル", 90, 40, 40, 40, 40, 30, swap_mv)
@@ -429,6 +440,7 @@ test "ally switch sends a chosen target into the pokemon now there" {
   )
   let expect = (1.0 / 3.0) * swapped_v + (2.0 / 3.0) * fail_v
   assert_true(ds_gap(mixed, expect) < 1.0e-9)
+  crit_override(None)
 }
 
 ///|
@@ -454,6 +466,7 @@ test "ally switch with no living ally does not move and still arms the counter" 
 
 ///|
 test "follow me follows the body and a faster fake out hits before the swap" {
+  crit_override(Some(false))
   let follow = mk_move("このゆびとまれ", "ノーマル", @model.Status, 0, priority=2)
   let swap_mv = mk_move("サイドチェンジ", "エスパー", @model.Status, 0, priority=2)
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 70, priority=0)
@@ -520,10 +533,12 @@ test "follow me follows the body and a faster fake out hits before the swap" {
   assert_true(early.pos[0] == 1)
   assert_true(early.my_hp[0] == 160 - fake_dmg)
   assert_true(early.my_hp[1] == 220)
+  crit_override(None)
 }
 
 ///|
 test "rollout resolves fast guard and ally switch on the sampled path" {
+  crit_override(Some(false))
   let fast_mv = mk_move("ファストガード", "かくとう", @model.Status, 0, priority=3)
   let quick = mk_move("たいあたり", "ノーマル", @model.Physical, 80, priority=1)
   let swap_mv = mk_move("サイドチェンジ", "エスパー", @model.Status, 0, priority=2)
@@ -626,6 +641,7 @@ test "rollout resolves fast guard and ally switch on the sampled path" {
     0.0,
   )
   assert_true(ds_gap(scripted, rolled) < 1.0e-9)
+  crit_override(None)
 }
 
 ///|

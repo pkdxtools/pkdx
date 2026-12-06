@@ -286,6 +286,7 @@ test "bind does not stop protect, and a switch keeps only the stayer's stall" {
     opp_hps: [180, 180],
     opp_status: [@model.StatusCondition::None, @model.StatusCondition::None],
     opp_must_recharge: [false, false],
+    opp_crit_boost: [0, 0],
     opp_megaed: [false, false],
     opp_item_consumed: [false, false],
     opp_disguise_busted: [false, false],

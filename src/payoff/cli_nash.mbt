@@ -599,8 +599,15 @@ fn mean_damage_ratio(a : Combatant, d : Combatant) -> Double {
     if mv.power <= 0 || mv.category == @model.Status {
       continue
     }
-    let r = @damage.calc_damage(build_input_with_ranks(a, d, mv, 0, 0))
-    total += avg_damage(r)
+    let input = build_input_with_ranks(a, d, mv, 0, 0)
+    let r = @damage.calc_damage(input)
+    total += policy_avg_damage(
+      r,
+      input,
+      attack_crit_key(a, d, false, false, mv, 0, false),
+      mv.category,
+      false,
+    )
     count += 1
   }
   if count == 0 {

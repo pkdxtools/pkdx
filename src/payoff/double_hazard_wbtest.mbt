@@ -286,6 +286,7 @@ test "toxic spikes are absorbed by the faster poison type before the ally" {
 
 ///|
 test "follow me then stone axe sets rocks only when the redirected hit lands" {
+  crit_override(Some(false))
   let axe = mk_move("がんせきアックス", "いわ", @model.Physical, 65, accuracy=101)
   let miss = mk_move("がんせきアックス", "いわ", @model.Physical, 65, accuracy=0)
   let edge = mk_move("ひけん・ちえなみ", "あく", @model.Physical, 65, accuracy=101)
@@ -357,6 +358,7 @@ test "follow me then stone axe sets rocks only when the redirected hit lands" {
   )
   @debug.assert_eq(hazard_at(layered, true, HAZARD_SPIKES), 1)
   @debug.assert_eq(layered.my_hp[0], 220)
+  crit_override(None)
 }
 
 ///|

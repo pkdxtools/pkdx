@@ -63,7 +63,11 @@ fn calc_json(input : String) -> Json raise InputError {
     def_nature: Some(defender.nature),
     atk_stat_override: attacker_stat,
     def_stat_override: defender_stat,
-    def_hp_override: defender.stats[0],
+    def_hp_override: if defender.dynamax {
+      defender.stats[0] * 2
+    } else {
+      defender.stats[0]
+    },
     atk_rank: attacker.rank,
     def_rank: defender.rank,
     fainted_count: 0,
@@ -114,6 +118,7 @@ priv struct Side {
   rank : Int32
   rank_up_count : Int32
   status : @model.StatusCondition
+  dynamax : Bool
 }
 
 ///|
@@ -144,6 +149,7 @@ fn parse_side(
     rank,
     rank_up_count,
     status: @model.status_condition_from_cli_str(get_string(o, "status")),
+    dynamax: get_optional_bool(o, "dynamax"),
   }
 }
 
@@ -359,6 +365,19 @@ fn get_number(o : Map[String, Json], key : String) -> Double raise InputError {
   match require(o, key) {
     Number(n, ..) => n
     _ => raise InputError(key + " must be a number")
+  }
+}
+
+///|
+fn get_optional_bool(
+  o : Map[String, Json],
+  key : String,
+) -> Bool raise InputError {
+  match o.get(key) {
+    None => false
+    Some(True) => true
+    Some(False) => false
+    Some(_) => raise InputError(key + " must be a boolean")
   }
 }
 

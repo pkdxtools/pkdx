@@ -30,3 +30,16 @@ pub fn wall_from_str(s : String) -> Wall {
     _ => NoWall
   }
 }
+
+///|
+pub let all_walls : Array[Wall] = [Reflect, LightScreen, AuroraVeil]
+
+///|
+pub fn Wall::to_jp(self : Wall) -> String {
+  match self {
+    NoWall => ""
+    Reflect => "リフレクター"
+    LightScreen => "ひかりのかべ"
+    AuroraVeil => "オーロラベール"
+  }
+}

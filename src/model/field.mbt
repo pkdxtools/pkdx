@@ -50,6 +50,20 @@ pub fn field_from_jp(name : String) -> Field {
 }
 
 ///|
+pub let all_fields : Array[Field] = [Electric, Grassy, Misty, Psychic]
+
+///|
+pub fn Field::to_jp(self : Field) -> String {
+  match self {
+    None => ""
+    Electric => "エレキ"
+    Grassy => "グラス"
+    Misty => "ミスト"
+    Psychic => "サイコ"
+  }
+}
+
+///|
 /// Check if field is active.
 pub fn Field::is_active(self : Field) -> Bool {
   match self {

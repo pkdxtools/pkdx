@@ -12,6 +12,100 @@ pub fn calc(input : String) -> String {
 }
 
 ///|
+pub fn vocabulary() -> String {
+  let champions = @damage.StatModel::Champions.limits()
+  let standard = @damage.StatModel::Standard(ivs=FixedArray::make(6, 31)).limits()
+  let vocabulary : Json = {
+    "natures": Json::array(
+      @model.all_natures().map(n => {
+        "name": Json(n.name_ja),
+        "up": optional_stat(n.up),
+        "down": optional_stat(n.down),
+      }),
+    ),
+    "types": Json(@types.all_types.map(@types.type_to_jp)),
+    "weathers": Json(@model.all_weathers.map(w => w.to_jp())),
+    "fields": Json(@model.all_fields.map(f => f.to_jp())),
+    "walls": Json(@model.all_walls.map(w => w.to_jp())),
+    "points": {
+      "champions": {
+        "max_per_stat": Json(champions.max_per_stat),
+        "total": Json(champions.full_budget),
+      },
+      "standard": {
+        "max_per_stat": Json(standard.max_per_stat),
+        "total": Json(standard.full_budget),
+      },
+    },
+  }
+  vocabulary.stringify()
+}
+
+///|
+pub fn move_stats(input : String) -> String {
+  let response : Json = try move_stats_json(input) catch {
+    InputError(message) => { "ok": false, "error": Json(message) }
+  } noraise {
+    result => { "ok": true, "result": result }
+  }
+  response.stringify()
+}
+
+///|
+fn move_stats_json(input : String) -> Json raise InputError {
+  let root = @json.parse(input) catch {
+    e => raise InputError("invalid json: " + e.to_string())
+  }
+  let move_ = parse_move(as_object(root, "input"))
+  let resolution = @damage.resolve_stat_resolution(
+    move_,
+    atk_atk=1,
+    atk_spa=1,
+    def_def=1,
+    def_spd=1,
+    atk_ability="",
+    def_ability="",
+    critical=false,
+  )
+  {
+    "attack": Json(stat_letter(resolution.atk_stat_kind)),
+    "attack_owner": Json(
+      if uses_target_attack(move_) {
+        "defender"
+      } else {
+        "attacker"
+      },
+    ),
+    "defense": Json(stat_letter(resolution.def_stat_kind)),
+  }
+}
+
+///|
+fn uses_target_attack(move_ : @model.Move) -> Bool {
+  move_.name == "イカサマ"
+}
+
+///|
+fn stat_letter(kind : @model.StatIndex) -> String {
+  match kind {
+    HP => "h"
+    Atk => "a"
+    Def => "b"
+    SpA => "c"
+    SpD => "d"
+    Spe => "s"
+  }
+}
+
+///|
+fn optional_stat(kind : @model.StatIndex?) -> Json {
+  match kind {
+    Some(k) => Json(stat_letter(k))
+    None => Json::null()
+  }
+}
+
+///|
 priv suberror InputError {
   InputError(String)
 }
@@ -41,8 +135,8 @@ fn calc_json(input : String) -> Json raise InputError {
     def_ability=defender.ability,
     critical~,
   )
-  let attacker_stat = if move_.name == "イカサマ" {
-    defender.stats[1]
+  let attacker_stat = if uses_target_attack(move_) {
+    defender.stats[stat_slot(Atk)]
   } else {
     attacker.stats[stat_slot(resolution.atk_stat_kind)]
   }

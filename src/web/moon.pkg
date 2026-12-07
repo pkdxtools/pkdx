@@ -1,9 +1,10 @@
 import {
   "pkdxtools/pkdx/src/model",
   "pkdxtools/pkdx/src/damage",
+  "pkdxtools/pkdx/src/types",
   "moonbitlang/core/json",
 }
 
 options(
-  link: { "js": { "exports": [ "calc" ], "format": "esm" } },
+  link: { "js": { "exports": [ "calc", "vocabulary", "move_stats" ], "format": "esm" } },
 )

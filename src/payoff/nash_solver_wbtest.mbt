@@ -3,7 +3,7 @@
 /// simplex path; Stage 1b adds the fictitious_play fallback wired below.
 
 ///|
-test "primary simplex on rock-paper-scissors returns Simplex path + expl=0" {
+test "primary simplex on rock-paper-scissors returns Simplex path + measured expl" {
   let m = match
     @nash.FiniteMatrix::new([
       [0.0, -1.0, 1.0],
@@ -19,7 +19,9 @@ test "primary simplex on rock-paper-scissors returns Simplex path + expl=0" {
   let result = solve_with_fallback(m)
   inspect(result.solver_path, content="Simplex")
   inspect(result.value, content="0")
-  inspect(result.exploitability, content="0")
+  // Measured on the returned pair, not fixed at 0: non-negative and rounding-sized.
+  assert_true(result.exploitability >= 0.0)
+  assert_true(result.exploitability <= SIMPLEX_VERIFY_TOL)
   // RPS Nash equilibrium is uniform (1/3, 1/3, 1/3) on each side.
   let row = result.row_strategy.to_array()
   let col = result.col_strategy.to_array()
@@ -40,10 +42,15 @@ test "primary simplex on rock-paper-scissors returns Simplex path + expl=0" {
 /// reuse the same matrix here so that the regression guard is exactly the
 /// case the fallback chain must handle.
 fn load_degenerate_fixture_60x60() -> @nash.FiniteMatrix {
-  let raw = match
-    @db.read_file("tests/fixtures/nash_simplex_failure_60x60.json") {
+  load_matrix_fixture("tests/fixtures/nash_simplex_failure_60x60.json")
+}
+
+///|
+/// Load a rectangular matrix from a JSON array of arrays of numbers.
+fn load_matrix_fixture(path : String) -> @nash.FiniteMatrix {
+  let raw = match @db.read_file(path) {
     Some(s) => s
-    None => abort("missing tests/fixtures/nash_simplex_failure_60x60.json")
+    None => abort("missing " + path)
   }
   let parsed = try @json.parse(raw) catch {
     _ => abort("fixture JSON parse failed")
@@ -235,11 +242,12 @@ fn assert_prob(xs : Array[Double], n : Int) -> Unit raise {
 test "scaled noise at O(1) still takes the simplex path" {
   // Same generator as the InconsistentGame fixture, without the 1e-10 scale.
   // Locks the claim that this pattern has an equilibrium simplex can return,
-  // and that a successful simplex is still reported as Simplex / expl 0.
+  // and that a verified simplex result reports its measured exploitability.
   let m = scaled_noise_matrix(16, 20, 1.0)
   let result = solve_with_fallback(m)
   inspect(result.solver_path, content="Simplex")
-  inspect(result.exploitability, content="0")
+  assert_true(result.exploitability >= 0.0)
+  assert_true(result.exploitability <= SIMPLEX_VERIFY_TOL)
   assert_true(!result.value.is_nan())
   assert_prob(result.row_strategy.to_array(), 16)
   assert_prob(result.col_strategy.to_array(), 16)

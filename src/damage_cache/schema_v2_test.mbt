@@ -6,8 +6,8 @@
 /// on multi-hit moves.
 
 ///|
-test "SCHEMA_VERSION invalidates rolls cached before Toxic Boost and Guts" {
-  @debug.debug_inspect(@damage_cache.SCHEMA_VERSION, content="9")
+test "SCHEMA_VERSION invalidates rolls cached before Sniper's critical boost" {
+  @debug.debug_inspect(@damage_cache.SCHEMA_VERSION, content="10")
 }
 
 ///|

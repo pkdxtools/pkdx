@@ -30,7 +30,6 @@ pub fn weather_from_jp(name : String) -> Weather {
 }
 
 ///|
-/// Check if weather is active.
 pub let all_weathers : Array[Weather] = [Sun, Rain, Sand, Snow]
 
 ///|
@@ -45,6 +44,7 @@ pub fn Weather::to_jp(self : Weather) -> String {
 }
 
 ///|
+/// Check if weather is active.
 pub fn Weather::is_active(self : Weather) -> Bool {
   match self {
     None => false

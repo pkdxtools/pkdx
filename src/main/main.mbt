@@ -1508,7 +1508,7 @@ fn cmd_damage() -> @admiral.CommandDef {
       ),
       @admiral.string(
         "atk-status",
-        description="Attacker status: paralyze | burn | poison | badpoison | sleep | drowsy (or ja: まひ/やけど/etc.)",
+        description="Attacker status: paralyze | burn | poison | badpoison | sleep | freeze | drowsy (or ja: まひ/やけど/etc.)",
         default=Some(""),
       ),
       @admiral.string(

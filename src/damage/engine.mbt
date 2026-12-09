@@ -89,6 +89,12 @@ pub fn calc_damage(input : @model.DamageCalcInput) -> @model.DamageCalcResult {
   // 下流の ability / item / wall / weather / ruin 分岐は必ず sr.effective_physical
   // 由来のこのフラグを参照すること (mv.category を直接参照してはならない)。
   let is_physical = sr.effective_physical
+  let physical_status : @model.StatusCondition = if is_physical &&
+    input.stat_system == @model.Champions {
+    input.atk_status_condition
+  } else {
+    None
+  }
   let is_special = !sr.effective_physical
   // ボディプレスは攻撃側のDefenseを攻撃値として使う物理技。
   // Attack系の補正（ちからもち・はりきり・ハチマキ等）は適用されず、
@@ -194,7 +200,12 @@ pub fn calc_damage(input : @model.DamageCalcInput) -> @model.DamageCalcResult {
     }
   } else if atk_ability.length() > 0 {
     atk_stat = apply_atk_ability_stat(
-      atk_ability, is_physical, weather, field, atk_stat,
+      atk_ability,
+      is_physical,
+      weather,
+      field,
+      atk_stat,
+      status=physical_status,
     )
   }
 
@@ -305,6 +316,7 @@ pub fn calc_damage(input : @model.DamageCalcInput) -> @model.DamageCalcResult {
         p,
         weather,
         force_contact=sr.force_contact,
+        physical_status~,
       )
     }
     if atk_item.length() > 0 {

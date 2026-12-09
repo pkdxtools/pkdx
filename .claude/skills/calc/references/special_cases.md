@@ -543,6 +543,7 @@ pkdx damage ライチュウ ギャラドス 10まんボルト --def-item ソク�
 | `Poison` | `poison` | `どく` |
 | `BadPoison(n)` | `badpoison` | `もうどく` |
 | `Sleep` | `sleep` | `ねむり` |
+| `Freeze(n)` | `freeze` | `こおり` |
 | `Drowsy` | `drowsy` | `あくび` |
 
 既定値: `None` (無状態)。
@@ -552,10 +553,14 @@ pkdx damage ライチュウ ギャラドス 10まんボルト --def-item ソク�
 - **からげんき** (`--atk-status`): Paralyze / Burn / Poison / BadPoison で 2x
 - **たたりめ** (`--def-status`): None 以外なら何でも 2x (Sleep / Drowsy 含む)
 
+### Champions の攻撃側特性
+
+- `pkdx damage ザングース ハッサム つじぎり --atk-ability どくぼうそう --atk-status poison`：どく・もうどくで物理技の**威力が2倍**。最終ダメージの2倍ではない。
+- `pkdx damage ヘラクロス ハッサム インファイト --atk-ability こんじょう --atk-status burn`：本人の状態異常で**攻撃が1.5倍**。やけどで半減せず、あくびの予告だけでは発動しない。
+
 ### 未実装
 
-- **特性由来の状態異常補正** は `damage/variable_power.mbt` ではなく `abilities.mbt` 側で扱う。例: こんじょう (状態異常で Atk×1.5) は ability 経由で掛かり、`--atk-status` 単独では効かないので併せて `--atk-ability こんじょう` を指定する
-- **やけどの物理威力半減** は自動では掛からない。ユーザーが `--atk-stat` で手動計算するか、近い将来の実装に備えて状態異常を渡す運用
+- `pkdx damage` は、こんじょう以外での通常のやけどによる物理ダメージ半減を自動適用しない。
 
 ---
 

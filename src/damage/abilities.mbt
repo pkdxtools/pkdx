@@ -6,8 +6,14 @@ pub fn apply_atk_ability_stat(
   weather : @model.Weather,
   field : @model.Field,
   atk_stat : Int,
+  status? : @model.StatusCondition = None,
 ) -> Int {
   match ability {
+    "こんじょう" =>
+      match (is_physical, status) {
+        (false, _) | (_, None) | (_, Drowsy(_)) => atk_stat
+        _ => atk_stat * 3 / 2
+      }
     "ちからもち" | "ヨガパワー" =>
       if is_physical {
         atk_stat * 2
@@ -115,12 +121,18 @@ pub fn apply_atk_ability_power(
   move_power : Int,
   weather : @model.Weather,
   force_contact? : Bool? = None,
+  physical_status? : @model.StatusCondition = None,
 ) -> Int {
   let is_contact = match force_contact {
     Some(v) => v
     None => is_contact_move(move_name)
   }
   match ability {
+    "どくぼうそう" =>
+      match physical_status {
+        Poison | BadPoison(_) => move_power * 2
+        _ => move_power
+      }
     "テクニシャン" =>
       if move_power <= 60 {
         move_power * 3 / 2

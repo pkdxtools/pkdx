@@ -133,6 +133,9 @@ priv struct DoubleFieldHp {
   stat_live : Int
   type_live : Int
   mut type_lock : Int
+  // 急所の揮発ブースト（場のスロット 0..3、ランクと同じ添字）。きあいだめ = 2、
+  // ドラゴンエール = 1 か 2（隣接の味方が受け手）。交代で出ていく側は 0 に戻す。
+  crit : Array[Int]
 }
 
 ///|
@@ -192,6 +195,9 @@ priv struct DoubleMeanKey {
   atk_burn : Int
   // もらいび状態。0 は未発動。発動中の炎技と未発動を同じ平均に載せない。
   atk_flash : Int
+  // 急所キー (critical.mbt)。-1 は急所なし。急所を混ぜた平均と混ぜない平均を
+  // 同じキーに載せない。
+  crit : Int
 } derive(Eq, Hash)
 
 ///|
@@ -252,6 +258,7 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     sw_stall: copy_hp_row(s.sw_stall),
     sw_held: copy_hp_row(s.sw_held),
     ranks: copy_hp_row(s.ranks),
+    crit: copy_hp_row(s.crit),
     entered: copy_hp_row(s.entered),
     follow: copy_hp_row(s.follow),
     rage: copy_hp_row(s.rage),
@@ -576,6 +583,7 @@ fn mean_cache_key(
   stage : Int,
   atk_burn : Int,
   atk_flash : Int,
+  crit : Int,
 ) -> DoubleMeanKey {
   let ap = atk.pokemon
   let dp = def.pokemon
@@ -631,6 +639,7 @@ fn mean_cache_key(
     atk_stage: stage,
     atk_burn,
     atk_flash,
+    crit,
   }
 }
 
@@ -647,6 +656,7 @@ fn double_hit_parts(
   atk_burn : Bool,
   weather? : @model.Weather = @model.Weather::None,
   field? : @model.Field = @model.Field::None,
+  crit? : Int = -1,
 ) -> DoubleCachedHit {
   if mv.category == @model.Status || mv.power <= 0 {
     return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0 }
@@ -659,7 +669,17 @@ fn double_hit_parts(
   if r.is_immune {
     return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0 }
   }
-  let mean = weighted_mean_floor(outcomes_from_calc_result(r, mv.category, false))
+  // 急所: シングルの `compute_damage_variants` と同じ混合 (ヒットごと・variant ごと)。
+  // 急所なし (`crit = -1`、`PKDX_NO_CRIT=1`) は従来の式のまま。確率は急所に
+  // 依らないので p 系は `r` (急所なし) から読む。
+  let p = crit_probability(crit)
+  let outcomes = if p <= 0.0 {
+    outcomes_from_calc_result(r, mv.category, false)
+  } else {
+    let r_c = @damage.calc_damage({ ..input, critical: true })
+    crit_mixed_outcomes(r, r_c, p, mv.category, false, false)
+  }
+  let mean = weighted_mean_floor(outcomes)
   let chance = match mv.status_effect {
     Some((_, c)) => c
     None => 0
@@ -707,12 +727,15 @@ fn cached_hit(
   stage : Int,
   atk_burn : Bool,
   atk_flash? : Int = 0,
+  crit? : Int = -1,
 ) -> DoubleCachedHit {
-  let key = mean_cache_key(atk, def, mv, stage, burn_bit(atk_burn), atk_flash)
+  let key = mean_cache_key(
+    atk, def, mv, stage, burn_bit(atk_burn), atk_flash, crit,
+  )
   match cache.dmg.get(key) {
     Some(v) => v
     None => {
-      let v = double_hit_parts(atk, def, mv, stage, atk_burn)
+      let v = double_hit_parts(atk, def, mv, stage, atk_burn, crit~)
       cache.dmg[key] = v
       v
     }
@@ -728,8 +751,9 @@ fn cached_move_mean(
   stage? : Int = 0,
   atk_burn? : Bool = false,
   atk_flash? : Int = 0,
+  crit? : Int = -1,
 ) -> Int {
-  cached_hit(cache, atk, def, mv, stage, atk_burn, atk_flash~).dmg
+  cached_hit(cache, atk, def, mv, stage, atk_burn, atk_flash~, crit~).dmg
 }
 
 ///|
@@ -756,14 +780,15 @@ fn parts_for(
   stage : Int,
   atk_burn : Bool,
   atk_slot? : Int = -1,
+  crit? : Int = -1,
 ) -> DoubleCachedHit {
   let (atk2, bit) = flash_calc_attacker(state, atk, mv, atk_slot)
   if state.board_live == 0 {
-    cached_hit(cache, atk2, def, mv, stage, atk_burn, atk_flash=bit)
+    cached_hit(cache, atk2, def, mv, stage, atk_burn, atk_flash=bit, crit~)
   } else {
     board_cached_hit(
       cache, atk2, def, mv, stage, atk_burn, state.weather, state.field,
-      atk_flash=bit,
+      atk_flash=bit, crit~,
     )
   }
 }
@@ -927,16 +952,17 @@ fn apply_hit(
   let stage = stage_for_move(boosted, read_ranks(s, slot_index(origin)))
   let burned = is_burned(status_at(s, origin))
   let atk_slot = slot_index(origin)
+  let crit = double_attack_crit(s, atk_slot, atk, def, boosted, slot_index(target))
   match double_guard_hit(s, actor, target, mv, atk.ability) {
     GuardThrough => {
       let dmg = parts_for(
-        cache, s, atk, def, boosted, stage, burned, atk_slot~,
+        cache, s, atk, def, boosted, stage, burned, atk_slot~, crit~,
       ).dmg
       inflict(s, target, dmg)
     }
     GuardQuarter => {
       let dmg = @damage.round5(
-        parts_for(cache, s, atk, def, boosted, stage, burned, atk_slot~).dmg,
+        parts_for(cache, s, atk, def, boosted, stage, burned, atk_slot~, crit~).dmg,
         1024,
       )
       inflict(s, target, dmg)
@@ -1219,6 +1245,18 @@ fn eval_actor_move(
         if !board_blocks_helping(state, actor, my, opp) {
           mark_helping_hand(state, actor)
         }
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+        )
+      } else if crit_enabled() && is_focus_energy_move(mv.name) {
+        // きあいだめ: 使用者スロットの急所ランク +2 (揮発)。失敗しない。
+        mark_double_focus_energy(state, origin)
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+        )
+      } else if crit_enabled() && is_dragon_cheer_move(mv.name) {
+        // ドラゴンエール: 隣接の味方 (`chosen`) に +1 / 受け手が Dragon なら +2。
+        mark_double_dragon_cheer(state, actor, my, opp)
         return turn_after(
           cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
@@ -1644,6 +1682,7 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     sw_stall: guard_zeros(4),
     sw_held: guard_zeros(4),
     ranks: guard_zeros(20),
+    crit: guard_zeros(4),
     entered: guard_zeros(4),
     follow: Array::make(2, -1),
     rage: Array::make(2, -1),

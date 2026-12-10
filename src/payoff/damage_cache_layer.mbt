@@ -63,6 +63,11 @@ pub(all) struct DamageKey {
   // 0 = 壁なし。壁がある計算と無い計算を同じキーに載せない。
   // 0 のときダメージ式は壁なしと同じ経路。
   wall_id : Int
+  // 急所キー (`crit_key`, critical.mbt)。-1 は急所なし。0..3 は急所率を決める
+  // 値で、キャッシュする variant 表は急所混合後の値。急所ランクを決める技・
+  // 特性・道具・揮発 (きあいだめ / ドラゴンエール) はすべて急所キーに畳まれて
+  // いるので、ここに載るのは確率を決める 1 つの整数だけ。
+  crit_key : Int
 } derive(Eq, Hash)
 
 ///|
@@ -501,6 +506,37 @@ fn compute_and_populate_disk(
 }
 
 ///|
+/// 攻撃 1 発の急所キー。effective な攻撃側・防御側（メガ後）から特性・道具・
+/// 種族を読む。揮発ブースト（きあいだめ / ドラゴンエール）と防御側の毒は呼び出し
+/// 側の状態から受け取る。変化技・威力 0 と `PKDX_NO_CRIT=1` は急所なし。
+fn attack_crit_key(
+  raw_attacker : Combatant,
+  raw_defender : Combatant,
+  atk_mega : Bool,
+  def_mega : Bool,
+  mv : @model.Move,
+  atk_boost : Int,
+  def_poisoned : Bool,
+) -> Int {
+  if !crit_eligible_power(mv.power) || mv.category == @model.Status || !crit_enabled() {
+    return CRIT_KEY_NONE
+  }
+  // メガでないなら生の値で足りる (特性・道具・種族名はプロテアン上書きで変わらない)。
+  let atk = if atk_mega { effective_combatant(raw_attacker, true) } else { raw_attacker }
+  let dfn = if def_mega { effective_combatant(raw_defender, true) } else { raw_defender }
+  crit_key_for(
+    true,
+    mv.name,
+    atk.ability,
+    atk.item,
+    atk.pokemon.name_ja,
+    atk_boost,
+    defender_ability_for_move(atk.ability, dfn.ability),
+    def_poisoned,
+  )
+}
+
+///|
 /// Front portion shared by `mean_damage_cached` and `damage_variants_cached`:
 /// resolve the raw attacker/defender (with item-consumed swap), bail out on
 /// non-damaging moves, dispatch atk_rank / def_rank by move category, and
@@ -533,6 +569,8 @@ fn prepare_damage_lookup(
   atk_flash_fire? : Bool = false,
   def_flash_fire? : Bool = false,
   wall? : @model.Wall = @model.Wall::NoWall,
+  atk_crit_boost? : Int = 0,
+  def_poisoned? : Bool = false,
 ) -> (Bool, DamageKey, Combatant, Combatant, @model.Move) {
   let raw_attacker_full = if my_attacker {
     my_team[atk_idx]
@@ -561,6 +599,15 @@ fn prepare_damage_lookup(
   // combatant so the post-mega synthetic view (which reuses `moves`) is not
   // required here.
   let mv = raw_attacker.moves[mv_idx]
+  let crit_key = attack_crit_key(
+    raw_attacker,
+    raw_defender,
+    atk_mega,
+    def_mega,
+    mv,
+    atk_crit_boost,
+    def_poisoned,
+  )
   if mv.power <= 0 {
     let dummy_key : DamageKey = {
       my_attacker,
@@ -582,6 +629,7 @@ fn prepare_damage_lookup(
       atk_flash_fire,
       def_flash_fire,
       wall_id: wall_id(wall),
+      crit_key: CRIT_KEY_NONE,
     }
     return (true, dummy_key, raw_attacker, raw_defender, mv)
   }
@@ -615,6 +663,7 @@ fn prepare_damage_lookup(
     atk_flash_fire,
     def_flash_fire,
     wall_id: wall_id(wall),
+    crit_key,
   }
   (false, key, raw_attacker, raw_defender, mv)
 }
@@ -646,6 +695,8 @@ pub fn mean_damage_cached(
   def_disguise_intact? : Bool = false,
   atk_flash_fire? : Bool = false,
   def_flash_fire? : Bool = false,
+  atk_crit_boost? : Int = 0,
+  def_poisoned? : Bool = false,
 ) -> Int {
   let (early, key, raw_attacker, raw_defender, mv) = prepare_damage_lookup(
     my_attacker,
@@ -668,6 +719,8 @@ pub fn mean_damage_cached(
     def_disguise_intact~,
     atk_flash_fire~,
     def_flash_fire~,
+    atk_crit_boost~,
+    def_poisoned~,
   )
   if early {
     return 0
@@ -706,7 +759,9 @@ pub fn mean_damage_cached(
       // reduced 値が cross-session に残る。intact は fresh 計算し L1 のみに格納。
       // intact / busted は DamageKey.def_disguise_intact で分離済みなので L1 内で
       // alias しない。
-      let v = if def_disguise_intact {
+      // 急所あり (`crit_key != NONE`) は L2 の通常表を混ぜられないので直接計算する
+      // (L2 は通常 16 ロール表のみ。ヒット別平均が無いと急所を混ぜられない)。
+      let v = if def_disguise_intact || key.crit_key != CRIT_KEY_NONE {
         compute_mean_damage(
           attacker,
           defender,
@@ -719,9 +774,10 @@ pub fn mean_damage_cached(
           weather~,
           field~,
           protean_consumed~,
-          def_disguise_intact=true,
+          def_disguise_intact~,
           atk_flash_fire~,
           def_flash_fire~,
+          crit_key=key.crit_key,
         )
       } else {
         match cache.disk {
@@ -807,6 +863,8 @@ fn damage_variants_cached(
   wall? : @model.Wall = @model.Wall::NoWall,
   atk_hp? : Int = -1,
   def_hp? : Int = -1,
+  atk_crit_boost? : Int = 0,
+  def_poisoned? : Bool = false,
 ) -> Array[@model.DamageOutcome] {
   let (early, key, raw_attacker, raw_defender, mv) = prepare_damage_lookup(
     my_attacker,
@@ -830,6 +888,8 @@ fn damage_variants_cached(
     atk_flash_fire~,
     def_flash_fire~,
     wall~,
+    atk_crit_boost~,
+    def_poisoned~,
   )
   if early {
     return [{ probability: 1.0, mean_damage: 0, hits_count: 1, hit_steps: [] }]
@@ -875,6 +935,7 @@ fn damage_variants_cached(
             atk_flash_fire~,
             def_flash_fire~,
             wall~,
+            crit_key=key.crit_key,
           )
           cache.hp_variants[hk] = v
           return v
@@ -921,6 +982,7 @@ fn damage_variants_cached(
         atk_flash_fire~,
         def_flash_fire~,
         wall~,
+        crit_key=key.crit_key,
       )
       cache.variants_data[key] = v
       // Touch the L2 disk cache so cross-session damage entries stay

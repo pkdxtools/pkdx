@@ -70,6 +70,7 @@ fn de_field(
 
 ///|
 test "follow me pulls a chosen foe move onto the user" {
+  crit_override(Some(false))
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 80)
   let follow = mk_move("このゆびとまれ", "ノーマル", @model.Status, 0, priority=2)
   let frail = de_mon("Frail", "ノーマル", 220, 40, 80, 40, 80, 20, de_splash())
@@ -92,10 +93,12 @@ test "follow me pulls a chosen foe move onto the user" {
   assert_true(dmg > 0)
   assert_true(field.my_hp[0] == 220)
   assert_true(field.my_hp[1] == 260 - dmg)
+  crit_override(None)
 }
 
 ///|
 test "spread moves are not pulled by follow me" {
+  crit_override(Some(false))
   let hit = mk_move("じしん", "じめん", @model.Physical, 90)
   let follow = mk_move("このゆびとまれ", "ノーマル", @model.Status, 0, priority=2)
   let left = de_mon("Left", "ノーマル", 300, 40, 100, 40, 100, 20, de_splash())
@@ -117,10 +120,12 @@ test "spread moves are not pulled by follow me" {
   assert_true(on_left > 0 && on_user > 0)
   assert_true(field.my_hp[0] == 300 - on_left)
   assert_true(field.my_hp[1] == 300 - on_user)
+  crit_override(None)
 }
 
 ///|
 test "rage powder ignores grass and overcoat and pulls everyone else" {
+  crit_override(Some(false))
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 70)
   let rage = mk_move("いかりのこな", "むし", @model.Status, 0, priority=2)
   let user = de_mon("User", "むし", 240, 40, 80, 40, 80, 30, rage)
@@ -159,10 +164,12 @@ test "rage powder ignores grass and overcoat and pulls everyone else" {
     assert_true(skipped.my_hp[0] == 240 - dealt)
     assert_true(skipped.my_hp[1] == 240)
   }
+  crit_override(None)
 }
 
 ///|
 test "the later redirect wins and powder immunity falls back to follow me" {
+  crit_override(Some(false))
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 60)
   let follow = mk_move("このゆびとまれ", "ノーマル", @model.Status, 0, priority=2)
   let rage = mk_move("いかりのこな", "むし", @model.Status, 0, priority=2)
@@ -198,10 +205,12 @@ test "the later redirect wins and powder immunity falls back to follow me" {
   )
   assert_true(immune.my_hp[0] == 220 - on_fast_grass)
   assert_true(immune.my_hp[1] == 220)
+  crit_override(None)
 }
 
 ///|
 test "a higher priority hit lands before follow me is set" {
+  crit_override(Some(false))
   let hit = mk_move("ねこだまし", "ノーマル", @model.Physical, 40, priority=3)
   let follow = mk_move("このゆびとまれ", "ノーマル", @model.Status, 0, priority=2)
   let frail = de_mon("Frail", "ノーマル", 200, 40, 70, 40, 70, 10, de_splash())
@@ -222,10 +231,12 @@ test "a higher priority hit lands before follow me is set" {
   assert_true(dmg > 0)
   assert_true(field.my_hp[0] == 200 - dmg)
   assert_true(field.my_hp[1] == 200)
+  crit_override(None)
 }
 
 ///|
 test "fainting the follow me user ends the redirect" {
+  crit_override(Some(false))
   let spread = mk_move("じしん", "じめん", @model.Physical, 140)
   let single = mk_move("たいあたり", "ノーマル", @model.Physical, 50)
   let follow = mk_move("このゆびとまれ", "ノーマル", @model.Status, 0, priority=2)
@@ -252,6 +263,7 @@ test "fainting the follow me user ends the redirect" {
   )
   assert_true(field.my_hp[1] == 0)
   assert_true(field.my_hp[0] == 500 - spread_partner - single_partner)
+  crit_override(None)
 }
 
 ///|
@@ -371,6 +383,7 @@ test "a dominated single target stays dominated beside follow me" {
 
 ///|
 test "lead intimidate drops both foes and only physical damage" {
+  crit_override(Some(false))
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 40)
   let special = mk_move("はかいこうせん", "ノーマル", @model.Special, 40)
   let splash = de_splash()
@@ -414,10 +427,12 @@ test "lead intimidate drops both foes and only physical damage" {
   assert_true(field_rank(stacked, 2, 0) == -2)
   assert_true(field_rank(stacked, 3, 0) == -2)
   assert_true(stacked.my_hp[1] == 220 - twice)
+  crit_override(None)
 }
 
 ///|
 test "intimidate blockers and attack reactions match the singles helper" {
+  crit_override(Some(false))
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 70)
   let special = mk_move("はかいこうせん", "ノーマル", @model.Special, 20)
   let splash = de_splash()
@@ -494,6 +509,7 @@ test "intimidate blockers and attack reactions match the singles helper" {
   assert_true(field_rank(mirror_field, 0, 0) == -1)
   assert_true(field_rank(mirror_field, 2, 0) == 0)
   assert_true(mirror_field.my_hp[0] == 200 - untouched)
+  crit_override(None)
 }
 
 ///|
@@ -556,6 +572,7 @@ test "flower veil on a grass ally blocks intimidate" {
 
 ///|
 test "a turn-1 switch stacks on the lead intimidate and clears a received drop" {
+  crit_override(Some(false))
   let splash = de_splash()
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 80)
   let lead = de_mon("Lead", "ノーマル", 200, 40, 80, 40, 80, 30, splash, ability="いかく")
@@ -589,10 +606,12 @@ test "a turn-1 switch stacks on the lead intimidate and clears a received drop" 
   )
   assert_true(field_rank(cleared, 0, 0) == 0)
   assert_true(field_rank(cleared, 1, 0) == -1)
+  crit_override(None)
 }
 
 ///|
 test "faint replacement intimidate is applied before the next hit" {
+  crit_override(Some(false))
   let splash = de_splash()
   let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 90)
   let lead = de_mon("Lead", "ノーマル", 160, 40, 70, 40, 70, 20, splash)
@@ -635,6 +654,7 @@ test "faint replacement intimidate is applied before the next hit" {
   let dmg = double_move_mean(foe, lead, hit, stage=-1)
   assert_true(dmg < double_move_mean(foe, lead, hit, stage=0))
   assert_true(state.my_hp[1] == 160 - dmg)
+  crit_override(None)
 }
 
 ///|

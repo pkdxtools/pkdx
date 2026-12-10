@@ -265,6 +265,7 @@ test "a missed brick break still removes screens; a missed tackle does not" {
 
 ///|
 test "protect blocks a screen, and mc applies the same wall" {
+  crit_override(Some(false))
   let reflect = mk_move("リフレクター", "エスパー", @model.Status, 0, accuracy=101)
   let tackle = mk_move("たいあたり", "ノーマル", @model.Physical, 80)
   let user = scr_mon("User", 100, [reflect], item="ひかりのねんど")
@@ -355,4 +356,5 @@ test "protect blocks a screen, and mc applies the same wall" {
     foe, user, ranks, ranks, def_reflect=5,
   )
   assert_true(expect_wall < expect_open)
+  crit_override(None)
 }

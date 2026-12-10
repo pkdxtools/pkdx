@@ -168,6 +168,7 @@ fn build_input_with_ranks(
   field? : @model.Field = @model.Field::None,
   protean_consumed? : Bool = false,
   wall? : @model.Wall = @model.Wall::NoWall,
+  critical? : Bool = false,
 ) -> @model.DamageCalcInput {
   let (atk_idx, def_idx) = attack_defense_stat_indices(mv)
   let atk_stat_override = match atk.actual_stats {
@@ -193,7 +194,7 @@ fn build_input_with_ranks(
     weather,
     field,
     tera_type: atk.tera_type,
-    critical: false,
+    critical,
     atk_nature: atk.nature,
     def_nature: dfn.nature,
     atk_stat_override,
@@ -222,5 +223,49 @@ fn build_input_with_ranks(
     // STAB を push する (出てきて最初の攻撃挙動 = CLI 既定と一致)。
     protean_consumed,
     incoming: None,
+  }
+}
+
+///|
+/// 方策（greedy の技選択・`pkdx nash` の期待ダメージ比）用の期待ダメージ
+/// （variant 加重平均、Double）。
+///
+/// 急所は `crit_key` を使う。呼び出し側は技・特性・道具から決まる静的な急所キー
+/// (`attack_crit_key(..., 0, false)`) だけを渡す。きあいだめ・ドラゴンエールの揮発と
+/// 防御側の毒は方策の評価では見ない（実ダメージ解決 `team_perform_attack` /
+/// DP の `apply_hit` は見る）。burn も方策側では見ないのと同じ扱い。
+///
+/// 急所なし（`crit_key < 0`）は従来どおり。ばけのかわ intact は
+/// `disguise_reduced_mean` の加重平均、それ以外は `avg_damage(r)`。急所ありは
+/// 急所表を `crit_mixed_outcomes` でヒットごとに混ぜた outcome の加重平均。
+fn policy_avg_damage(
+  r : @model.DamageCalcResult,
+  input : @model.DamageCalcInput,
+  crit_key : Int,
+  category : @model.MoveCategory,
+  def_disguise_intact : Bool,
+) -> Double {
+  if r.is_immune {
+    return 0.0
+  }
+  let p = crit_probability(crit_key)
+  if p > 0.0 {
+    let r_c = @damage.calc_damage({ ..input, critical: true })
+    let outs = crit_mixed_outcomes(r, r_c, p, category, false, def_disguise_intact)
+    let mut acc = 0.0
+    for i = 0; i < outs.length(); i = i + 1 {
+      acc = acc + outs[i].probability * outs[i].mean_damage.to_double()
+    }
+    acc
+  } else if def_disguise_intact {
+    let chip = r.defender_hp / 8
+    let mut acc = 0.0
+    for vi = 0; vi < r.variants.length(); vi = vi + 1 {
+      let v = r.variants[vi]
+      acc = acc + v.probability * disguise_reduced_mean(v, category, false, chip).to_double()
+    }
+    acc
+  } else {
+    avg_damage(r)
   }
 }

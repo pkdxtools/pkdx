@@ -54,6 +54,7 @@ test "もらいび: ほのおを無効にして状態にする。特攻は上が
 
 ///|
 test "もらいび: 範囲のほのおは寄せず、当たった所持者だけ状態になる" {
+  crit_override(Some(false))
   let burst = mk_move("ふんか", "ほのお", @model.Special, 150)
   let holder = dff_holder(20, de_splash())
   let ally = de_mon("Ally", "ノーマル", 240, 40, 90, 40, 90, 20, de_splash())
@@ -75,6 +76,7 @@ test "もらいび: 範囲のほのおは寄せず、当たった所持者だけ
   assert_true(flag_at(field.flash, 0) == 0)
   assert_true(flag_at(field.flash, 1) == 1)
   assert_true(field_rank(field, 1, 2) == 0)
+  crit_override(None)
 }
 
 ///|
@@ -143,6 +145,7 @@ test "もらいび: 瀕死は状態にしない" {
 
 ///|
 test "もらいび: かたやぶりはダメージを通し、状態にしない" {
+  crit_override(Some(false))
   let fire = dff_fire()
   let holder = dff_holder(20, de_splash())
   let foe = de_mon(
@@ -155,10 +158,12 @@ test "もらいび: かたやぶりはダメージを通し、状態にしない
   assert_true(field.my_hp[0] == 220 - dmg)
   assert_true(flag_at(field.flash, 0) == 0)
   assert_true(field_rank(field, 0, 2) == 0)
+  crit_override(None)
 }
 
 ///|
 test "もらいび: 先に吸収した後攻のほのおだけ 1.5 倍" {
+  crit_override(Some(false))
   let fire = dff_fire()
   let grass = de_mon("Grass", "くさ", 400, 40, 80, 40, 80, 100, fire)
   let slow = dff_holder(20, fire)
@@ -191,6 +196,7 @@ test "もらいび: 先に吸収した後攻のほのおだけ 1.5 倍" {
   )
   assert_true(after_fast.opp_hp[0] == 400 - unlit)
   assert_true(flag_at(after_fast.flash, 0) == 1)
+  crit_override(None)
 }
 
 ///|
@@ -266,6 +272,7 @@ test "もらいび: 交代で消え、サイドチェンジでは体を追う" {
 
 ///|
 test "ロールアウト: 吸収で状態が付き、その後のほのおは 1.5 倍" {
+  crit_override(Some(false))
   let fire = dff_fire()
   let holder = dff_holder(40, fire)
   let grass = de_mon("Grass", "くさ", 400, 40, 80, 40, 80, 80, fire)
@@ -300,4 +307,5 @@ test "ロールアウト: 吸収で状態が付き、その後のほのおは 1.
   }
   resolve_actor_sampled(cache, state, mine, rng, my, opp)
   assert_true(before - state.opp_hp[0] == dff_lit_mean(holder, grass, fire))
+  crit_override(None)
 }

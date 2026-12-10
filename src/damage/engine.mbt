@@ -495,6 +495,13 @@ pub fn calc_damage(input : @model.DamageCalcInput) -> @model.DamageCalcResult {
         }
       }
 
+      // Sniper (スナイパー): 急所に当たったときだけ 1.5 倍。急所 1.5 倍と
+      // 掛け合わせて 2.25 倍 (champout TOKUSEIINFO_SYN_097)。Showdown は
+      // `onModifyDamage` (最終 mod) で `chainModify(1.5)`。
+      if input.critical && atk_ability == "スナイパー" {
+        dmg = round5(dmg, 6144)
+      }
+
       // Walls (Reflect / Light Screen / Aurora Veil).
       // Inserted between ability finals and Tinted Lens — matches the
       // Showdown final-mod chain. Critical, screen_pierce (move-side bypass),

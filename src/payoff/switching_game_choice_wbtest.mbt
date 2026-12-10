@@ -161,6 +161,7 @@ test "a scarf use locks that move and a switch or a lost item clears it" {
     my_megaed: [false, false],
     my_status: [@model.None, @model.None],
     my_must_recharge: [false, false],
+    my_crit_boost: [0, 0],
     my_item_consumed: [false, false],
     my_disguise_busted: [false, false],
     my_leech_seeded: [false, false],
@@ -183,6 +184,7 @@ test "a scarf use locks that move and a switch or a lost item clears it" {
     ..st,
     my_choice: 1,
     my_must_recharge: [true],
+    my_crit_boost: [0],
   }
   let held = attempt_turn_with_cache(
     recharge, UseMove(0), UseMove(0), [me], [opp], new_damage_cache(),

@@ -73,7 +73,9 @@ fn pl_parity_state(
     my_status: zero_status(my_team.length()),
     opp_status: zero_status(opp_team.length()),
     my_must_recharge: Array::make(my_team.length(), false),
+    my_crit_boost: Array::make(my_team.length(), 0),
     opp_must_recharge: Array::make(opp_team.length(), false),
+    opp_crit_boost: Array::make(opp_team.length(), 0),
     my_item_consumed: Array::make(my_team.length(), false),
     my_disguise_busted: Array::make(my_team.length(), false),
     opp_item_consumed: Array::make(opp_team.length(), false),
@@ -147,6 +149,7 @@ fn pl_parity_state(
 /// `|dp - mc| < 0.15` を assert。MC がロックを追わなければ own は ノーマル の
 /// まま中立で食らい続け、value が DP からずれて tol を超える。
 test "MC/DP value parity under Protean lock (offense STAB + defense type-chart)" {
+  crit_override(Some(false))
   let own_p = mk_pokemon(
     "ProteanMon", "ノーマル", "", 220, 110, 95, 110, 95, 100,
   )
@@ -171,6 +174,7 @@ test "MC/DP value parity under Protean lock (offense STAB + defense type-chart)"
   let mc_value = team_monte_carlo_value(own, opp, 64, 7777UL, turn_limit~)
   let diff = (dp_value - mc_value).abs()
   assert_true(diff < 0.15)
+  crit_override(None)
 }
 
 ///|

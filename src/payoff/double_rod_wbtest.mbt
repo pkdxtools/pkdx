@@ -107,6 +107,7 @@ test "an ally electric move is also drawn to lightning rod" {
 
 ///|
 test "the user does not draw its own electric move" {
+  crit_override(Some(false))
   let bolt = drd_bolt()
   let rod = de_mon(
     "Rod", "ノーマル", 200, 40, 80, 140, 80, 80, bolt, ability="ひらいしん",
@@ -126,6 +127,7 @@ test "the user does not draw its own electric move" {
   assert_true(dmg > 0)
   assert_true(field.opp_hp[0] == 220 - dmg)
   assert_true(drd_spa(field, 0) == 0)
+  crit_override(None)
 }
 
 ///|
@@ -199,6 +201,7 @@ test "thunder wave is drawn, nullified, and does not paralyze" {
 
 ///|
 test "spread electric moves are not redirected but still nullify the holder" {
+  crit_override(Some(false))
   let discharge = mk_move("ほうでん", "でんき", @model.Special, 80)
   let rod = de_mon(
     "Rod", "ノーマル", 240, 40, 90, 80, 90, 20, de_splash(), ability="ひらいしん",
@@ -221,6 +224,7 @@ test "spread electric moves are not redirected but still nullify the holder" {
   assert_true(field.my_hp[1] == 240 - on_ally)
   assert_true(drd_spa(field, 0) == 1)
   assert_true(drd_spa(field, 1) == 0)
+  crit_override(None)
 }
 
 ///|
@@ -285,6 +289,7 @@ test "self and field electric moves are not drawn" {
 
 ///|
 test "ally-only electric moves are not drawn onto a foe" {
+  crit_override(Some(false))
   let bolt = drd_bolt()
   let user = de_mon("User", "ノーマル", 180, 40, 80, 140, 80, 50, bolt)
   let ally = de_mon("Ally", "ノーマル", 200, 40, 70, 40, 70, 20, de_splash())
@@ -306,6 +311,7 @@ test "ally-only electric moves are not drawn onto a foe" {
   assert_true(field.my_hp[1] == 200 - dmg)
   assert_true(field.opp_hp[0] == 200)
   assert_true(drd_spa(field, 2) == 0)
+  crit_override(None)
 }
 
 ///|
@@ -358,6 +364,7 @@ test "random foe electric moves are drawn, including past follow me" {
 
 ///|
 test "follow me beats lightning rod on a chosen foe move" {
+  crit_override(Some(false))
   let bolt = drd_bolt()
   let follow = mk_move("このゆびとまれ", "ノーマル", @model.Status, 0, priority=2)
   let caller = de_mon("Call", "ノーマル", 260, 40, 80, 40, 80, 30, follow)
@@ -374,6 +381,7 @@ test "follow me beats lightning rod on a chosen foe move" {
   assert_true(field.my_hp[1] == 200)
   assert_true(drd_spa(field, 1) == 0)
   assert_true(drd_spa(field, 0) == 0)
+  crit_override(None)
 }
 
 ///|
@@ -396,6 +404,7 @@ test "follow me into lightning rod nullifies and raises spa" {
 
 ///|
 test "stalwart ignores follow me and lightning rod redirection" {
+  crit_override(Some(false))
   let bolt = drd_bolt()
   let follow = mk_move("このゆびとまれ", "ノーマル", @model.Status, 0, priority=2)
   let frail = de_mon("Frail", "ノーマル", 220, 40, 70, 40, 70, 20, de_splash())
@@ -425,10 +434,12 @@ test "stalwart ignores follow me and lightning rod redirection" {
   )
   assert_true(direct.my_hp[0] == 210)
   assert_true(drd_spa(direct, 0) == 1)
+  crit_override(None)
 }
 
 ///|
 test "mold breaker ignores the draw, the immunity, and the spa boost" {
+  crit_override(Some(false))
   let bolt = drd_bolt()
   let rod = de_mon(
     "Rod", "ノーマル", 230, 40, 80, 80, 80, 100, de_splash(), ability="ひらいしん",
@@ -453,6 +464,7 @@ test "mold breaker ignores the draw, the immunity, and the spa boost" {
   assert_true(on_rod > 0)
   assert_true(direct.my_hp[0] == 230 - on_rod)
   assert_true(drd_spa(direct, 0) == 0)
+  crit_override(None)
 }
 
 ///|
@@ -668,6 +680,7 @@ test "fast guard blocks a priority electric move before the boost" {
 
 ///|
 test "mega evolution swaps the ability used for lightning rod" {
+  crit_override(Some(false))
   let bolt = drd_bolt()
   let splash = de_splash()
   let gained = dm_mon(
@@ -725,10 +738,12 @@ test "mega evolution swaps the ability used for lightning rod" {
   assert_true(off.my_mega[0] == 1)
   assert_true(off.my_hp[1] == 210 - dmg)
   assert_true(drd_spa(off, 0) == 0)
+  crit_override(None)
 }
 
 ///|
 test "the spa boost is applied before a slower lightning rod attacks" {
+  crit_override(Some(false))
   let bolt = drd_bolt()
   let rod = de_mon(
     "Rod", "ノーマル", 200, 40, 80, 120, 80, 20, bolt, ability="ひらいしん",
@@ -750,6 +765,7 @@ test "the spa boost is applied before a slower lightning rod attacks" {
   assert_true(field.my_hp[0] == 200)
   assert_true(field.opp_hp[0] == 240 - boosted)
   assert_true(drd_spa(field, 0) == 1)
+  crit_override(None)
 }
 
 ///|
@@ -831,6 +847,7 @@ test "storm drain draws a single-target water move and raises spa" {
 
 ///|
 test "spread water is not redirected but nullifies storm drain" {
+  crit_override(Some(false))
   let surf = mk_move("なみのり", "みず", @model.Special, 90)
   let drain = de_mon(
     "Drain", "ノーマル", 240, 40, 90, 80, 90, 20, de_splash(), ability="よびみず",
@@ -853,10 +870,12 @@ test "spread water is not redirected but nullifies storm drain" {
   assert_true(field.my_hp[1] == 240 - on_ally)
   assert_true(drd_spa(field, 0) == 1)
   assert_true(drd_spa(field, 1) == 0)
+  crit_override(None)
 }
 
 ///|
 test "mold breaker ignores storm drain" {
+  crit_override(Some(false))
   let pump = mk_move("ハイドロポンプ", "みず", @model.Special, 110)
   let drain = de_mon(
     "Drain", "ノーマル", 230, 40, 80, 80, 80, 100, de_splash(), ability="よびみず",
@@ -877,6 +896,7 @@ test "mold breaker ignores storm drain" {
   assert_true(on_drain > 0)
   assert_true(direct.my_hp[0] == 230 - on_drain)
   assert_true(drd_spa(direct, 0) == 0)
+  crit_override(None)
 }
 
 ///|

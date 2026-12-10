@@ -161,6 +161,7 @@ test "prankster status fails on dark only when the move hits that foe" {
 
 ///|
 test "slow prankster Will-O-Wisp burns before the faster physical move" {
+  crit_override(Some(false))
   let my_team = pab_side("slow", "ノーマル", 200, 60, pab_wowisp(), "いたずらごころ")
   let heavy = flch_move("じしん", "じめん", @model.Physical, 100, 100, 0)
   let opp_team = pab_side("fast", "ノーマル", 200, 120, heavy, "")
@@ -178,6 +179,7 @@ test "slow prankster Will-O-Wisp burns before the faster physical move" {
     opp_team,
   )
   assert_true(flch_close(flch_mass(plain_outs, fn(s) { 200 - s.my_hps[0] == normal }), 1.0))
+  crit_override(None)
 }
 
 ///|

@@ -188,6 +188,7 @@ test "a switch clears the charge lock" {
     my_hps: [180, 180],
     my_status: [@model.None, @model.None],
     my_must_recharge: [false, false],
+    my_crit_boost: [0, 0],
     my_megaed: [false, false],
     my_item_consumed: [false, false],
     my_disguise_busted: [false, false],

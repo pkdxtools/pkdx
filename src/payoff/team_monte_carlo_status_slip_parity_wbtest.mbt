@@ -193,6 +193,7 @@ test "DP/MC parity: 100% burn, poison, and toxic vs Splash use the pool fraction
 /// しきい値を超える。HP 240 は 4*60 でちょうど瀕死、HP 260 の 30% やけどの差は
 /// プール分母でも約 0.03 なので、どちらもここには置かない。
 test "DP/MC parity: 30% burn and poison at HP 360 stay within 0.02" {
+  crit_override(Some(false))
   let burn = [
     slip_move("とくこう", @model.Special, 70, Some((@model.BurnKind, 30))),
   ]
@@ -208,4 +209,5 @@ test "DP/MC parity: 30% burn and poison at HP 360 stay within 0.02" {
   assert_true((dp_burn - mc_burn).abs() < 0.02)
   assert_true((dp_psn - mc_psn).abs() < 0.02)
   assert_true((dp_plain - mc_plain).abs() < 0.02)
+  crit_override(None)
 }

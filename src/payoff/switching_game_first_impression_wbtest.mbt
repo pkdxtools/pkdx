@@ -100,6 +100,7 @@ test "switch-in: the first first-impression succeeds and the next one fails" {
     my_megaed: [false, false],
     my_status: [@model.None, @model.None],
     my_must_recharge: [false, false],
+    my_crit_boost: [0, 0],
     my_item_consumed: [false, false],
     my_disguise_busted: [false, false],
     my_leech_seeded: [false, false],

@@ -38,7 +38,12 @@
 /// v8: ちからずく の 1.3 倍を追加効果のある技だけに限定し、cache key 末尾へ
 /// `sheer_force_boost` を足して prefix を v7 にした。追加効果の無い技は旧実装
 /// では 1.3 倍の値が残る。key が変わっても schema を上げて一括 invalidate する。
-pub const SCHEMA_VERSION : Int = 9
+///
+/// v10: エンジンに スナイパー（急所時さらに 1.5 倍）を入れた。`critical=true` かつ
+/// `atk_ability = スナイパー` の既存エントリは旧値（急所 1.5 倍のみ）が残るので、
+/// key は変えずに schema を上げて一括 invalidate する。payoff の急所混合は L2 に
+/// 載らない（L2 は急所なしの 16 ロール表だけ）ので、この bump の対象外。
+pub const SCHEMA_VERSION : Int = 10
 
 ///|
 const META_KEY_SCHEMA : String = "schema_version"

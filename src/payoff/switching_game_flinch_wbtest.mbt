@@ -117,7 +117,9 @@ fn flch_state(
     my_status: [my_st],
     opp_status: [opp_st],
     my_must_recharge: [false],
+    my_crit_boost: [0],
     opp_must_recharge: [false],
+    opp_crit_boost: [0],
     my_item_consumed: [false],
     opp_item_consumed: [false],
     my_disguise_busted: [false],
@@ -397,6 +399,7 @@ test "recharging target: the flinch does nothing (no Steadfast, no action)" {
   let state = {
     ..flch_state(200, 200, @model.None, @model.None),
     opp_must_recharge: [true],
+    opp_crit_boost: [0],
   }
   let outs = flch_turn(state, my_team, opp_team)
   assert_true(flch_close(flch_mass(outs, fn(s) { s.opp_ranks[4] == 0 }), 1.0))

@@ -119,19 +119,18 @@ pub fn pick_best_move(
     } else {
       payoff_scaled_move(mv, atk_for_calc, dfn_eff, atk_hp, def_hp, hp_live, extra_live)
     }
-    let r = @damage.calc_damage(
-      build_input_with_ranks(
-        atk_for_calc,
-        dfn_eff,
-        mv_calc,
-        ar,
-        dr,
-        weather~,
-        field~,
-        protean_consumed=atk_consumed,
-        wall=hit_wall,
-      ),
+    let input = build_input_with_ranks(
+      atk_for_calc,
+      dfn_eff,
+      mv_calc,
+      ar,
+      dr,
+      weather~,
+      field~,
+      protean_consumed=atk_consumed,
+      wall=hit_wall,
     )
+    let r = @damage.calc_damage(input)
     // ばけのかわ (Disguise) greedy コヒーレンス: defender が intact な ばけのかわ
     // 持ちのとき、move 選択が見る期待ダメージも「初段ブロック + chip」済みの reduced
     // 値にする。`best_expected_damage` (stay/switch スコアリング) と `team_perform_-
@@ -141,18 +140,14 @@ pub fn pick_best_move(
     // `disguise_reduced_mean` を variant 加重平均 (= avg_damage 相当) で適用する。
     // greedy は burn を模さないので atk_burn=false 固定。immune (`r.is_immune`) は
     // 従来どおり 0。
-    let avg = if def_disguise_intact && !r.is_immune {
-      let chip = r.defender_hp / 8
-      let mut acc = 0.0
-      for vi = 0; vi < r.variants.length(); vi = vi + 1 {
-        let v = r.variants[vi]
-        let mean = disguise_reduced_mean(v, mv.category, false, chip)
-        acc = acc + v.probability * mean.to_double()
-      }
-      acc
-    } else {
-      avg_damage(r)
-    }
+    // 急所は静的要素 (技・特性・道具) の急所キーだけ。揮発・毒は方策では見ない。
+    let avg = policy_avg_damage(
+      r,
+      input,
+      attack_crit_key(atk_eff, dfn_eff, false, false, mv_calc, 0, false),
+      mv.category,
+      def_disguise_intact,
+    )
     if avg > best_avg {
       best_avg = avg
       best_idx = i

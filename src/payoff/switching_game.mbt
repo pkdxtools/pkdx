@@ -57,6 +57,11 @@ pub(all) struct SwitchingGameState {
   // Reset on switch (fresh entrant never starts recharging).
   my_must_recharge : Array[Bool]
   opp_must_recharge : Array[Bool]
+  // 急所の揮発ブースト (きあいだめ = 2)。スロット単位で、交代で出ていく側は 0 に戻す
+  // (volatile)。0 のときは急所ランクに寄与しない。`PKDX_NO_CRIT=1` では書かない。
+  // 長さ 0 は未追跡 (テスト fixture)。読みは境界チェックして 0 とみなす。
+  my_crit_boost : Array[Int]
+  opp_crit_boost : Array[Int]
   // P5 (#97): per-slot held-item consumption flag. Set to `true` once the
   // slot's held item triggers (resist berry weakness reduction, きあいのタスキ
   // KO survival, フィラのみ HP heal, しろいハーブ negative-stage reset — see
@@ -835,6 +840,7 @@ fn compute_mean_damage(
   atk_flash_fire? : Bool = false,
   def_flash_fire? : Bool = false,
   wall? : @model.Wall = @model.Wall::NoWall,
+  crit_key? : Int = CRIT_KEY_NONE,
 ) -> Int {
   weighted_mean_floor(
     compute_damage_variants(
@@ -853,6 +859,7 @@ fn compute_mean_damage(
       atk_flash_fire~,
       def_flash_fire~,
       wall~,
+      crit_key~,
     ),
   )
 }
@@ -886,6 +893,7 @@ fn compute_damage_variants(
   atk_flash_fire? : Bool = false,
   def_flash_fire? : Bool = false,
   wall? : @model.Wall = @model.Wall::NoWall,
+  crit_key? : Int = CRIT_KEY_NONE,
 ) -> Array[@model.DamageOutcome] {
   // Status moves and zero-power moves never deal damage. Mirror the early
   // return in `mean_damage_cached` so the variants pipeline does not invent
@@ -947,23 +955,107 @@ fn compute_damage_variants(
   // 未発動のもらいびの炎技は能力名を外してから engine に渡す。発動中は
   // `apply_atk_ability_power` の威力 3/2 (BTR_STATE の 1.5 倍) をそのまま使う。
   let atk_for_calc = attacker_for_flash_fire(attacker, mv, weather, atk_flash_fire)
-  let r = @damage.calc_damage(
-    build_input_with_ranks(
-      atk_for_calc,
-      defender,
-      mv,
-      atk_rank,
-      def_rank,
-      weather~,
-      field~,
-      protean_consumed~,
-      wall~,
-    ),
+  let base_input = build_input_with_ranks(
+    atk_for_calc,
+    defender,
+    mv,
+    atk_rank,
+    def_rank,
+    weather~,
+    field~,
+    protean_consumed~,
+    wall~,
   )
+  let p = crit_probability(crit_key)
+  if p <= 0.0 {
+    let r = @damage.calc_damage(base_input)
+    if r.is_immune {
+      return [{ probability: 1.0, mean_damage: 0, hits_count: 0, hit_steps: [] }]
+    }
+    return outcomes_from_calc_result(r, mv.category, atk_burn, def_disguise_intact~)
+  }
+  // 急所あり (`crit_key >= 0`)。急所率 1 のときは急所表だけで足りる。
+  // それ以外は通常表と急所表を、ヒットごとに混ぜる (`crit_mixed_outcomes`)。
+  if p >= 1.0 {
+    let r_c = @damage.calc_damage({ ..base_input, critical: true })
+    if r_c.is_immune {
+      return [{ probability: 1.0, mean_damage: 0, hits_count: 0, hit_steps: [] }]
+    }
+    return crit_mixed_outcomes(
+      r_c, r_c, 1.0, mv.category, atk_burn, def_disguise_intact,
+    )
+  }
+  let r = @damage.calc_damage(base_input)
   if r.is_immune {
     return [{ probability: 1.0, mean_damage: 0, hits_count: 0, hit_steps: [] }]
   }
-  outcomes_from_calc_result(r, mv.category, atk_burn, def_disguise_intact~)
+  let r_c = @damage.calc_damage({ ..base_input, critical: true })
+  crit_mixed_outcomes(r, r_c, p, mv.category, atk_burn, def_disguise_intact)
+}
+
+///|
+/// 16 ロールの平均（小数）。ヒットごとの平均を混ぜるための単位。
+fn roll_mean(rolls : FixedArray[Int]) -> Double {
+  let mut s = 0
+  for j = 0; j < rolls.length(); j = j + 1 {
+    s = s + rolls[j]
+  }
+  s.to_double() / 16.0
+}
+
+///|
+/// 急所を混ぜた variant 表。`r_n` は急所なし、`r_c` は急所あり（同じ入力で
+/// `critical = true`）。ヒット数と確率は `r_n` のものを使う（急所はヒット数を
+/// 変えない）。
+///
+/// 連続技は 1 発ごとに独立に急所判定する (Showdown は `getDamage` を発ごとに
+/// 呼ぶ)。よって variant のダメージ期待値は Σ_h [(1−p)·M^n_h + p·M^c_h]。
+/// `M` は 16 ロール平均。線形性より独立性は平均に効かない。
+///
+/// 物理やけばヒットごとの平均に ×1/2（急所と独立）。ばけのかわ intact なら
+/// 初段を 0 にして chip (= `r_n.defender_hp / 8`) を足す。chip は急所・やけど
+/// とも掛からない固定ダメージ。結果は variant ごとに floor する。
+fn crit_mixed_outcomes(
+  r_n : @model.DamageCalcResult,
+  r_c : @model.DamageCalcResult,
+  p : Double,
+  category : @model.MoveCategory,
+  atk_burn : Bool,
+  def_disguise_intact : Bool,
+) -> Array[@model.DamageOutcome] {
+  let chip = r_n.defender_hp / 8
+  let outcomes : Array[@model.DamageOutcome] = []
+  // `r_c` は `r_n` と同じ variant 順序・同じヒット数で返る (急所は確率と
+  // ヒット数を変えない)。`p >= 1` では `r_c` を両方に渡す。
+  for i = 0; i < r_n.variants.length(); i = i + 1 {
+    let vn = r_n.variants[i]
+    let vc = if i < r_c.variants.length() { r_c.variants[i] } else { vn }
+    let mut total = 0.0
+    for h = 0; h < vn.hits.length(); h = h + 1 {
+      if def_disguise_intact && h == 0 {
+        continue
+      }
+      let mn = roll_mean(vn.hits[h].damage_per_roll)
+      let mc = if h < vc.hits.length() {
+        roll_mean(vc.hits[h].damage_per_roll)
+      } else {
+        mn
+      }
+      let m = (1.0 - p) * mn + p * mc
+      let burned = atk_burn && category == @model.Physical
+      total = total + (if burned { m / 2.0 } else { m })
+    }
+    if def_disguise_intact {
+      total = total + chip.to_double()
+    }
+    outcomes.push({
+      probability: vn.probability,
+      mean_damage: total.to_int(),
+      hits_count: vn.hits_count,
+      hit_steps: vn.hits,
+    })
+  }
+  outcomes
 }
 
 ///|

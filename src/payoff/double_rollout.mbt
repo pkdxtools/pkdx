@@ -257,15 +257,19 @@ fn slot_score(
       mv, atk, def, hp_at(state, actor), hp_at(state, slot), state.hp_live, state.stat_live,
     )
   }
+  let dfn = defender_for_flash_break(state, atk, def, mv_hit)
   let dmg = parts_for(
     cache,
     state,
     atk,
-    defender_for_flash_break(state, atk, def, mv_hit),
+    dfn,
     mv_hit,
     stage_for_move(mv, read_ranks(state, slot_index(actor))),
     false,
     atk_slot=slot_index(actor),
+    crit=double_attack_crit(
+      state, slot_index(actor), atk, dfn, mv_hit, slot_index(slot),
+    ),
   ).dmg
   let ratio = dmg.to_double() / max_hp.to_double()
   if foe_of(actor, slot) {
@@ -932,6 +936,14 @@ fn resolve_actor_sampled(
         if !board_blocks_helping(state, actor, my, opp) {
           mark_helping_hand(state, actor)
         }
+        return
+      } else if crit_enabled() && is_focus_energy_move(mv.name) {
+        // きあいだめ (急所 +2、揮発)。DP の `eval_actor_move` と同じ付与。
+        mark_double_focus_energy(state, live_slot(state, actor))
+        return
+      } else if crit_enabled() && is_dragon_cheer_move(mv.name) {
+        // ドラゴンエール (隣接の味方に +1 / Dragon なら +2)。DP と同じ付与。
+        mark_double_dragon_cheer(state, actor, my, opp)
         return
       } else if is_wide_guard(mv.name) {
         mark_wide_guard(state, live_slot(state, actor))

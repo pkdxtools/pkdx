@@ -175,6 +175,7 @@ test "immune hits do not recoil, and self-ko still faints" {
 
 ///|
 test "explosion hits the ally and damp blocks the whole move" {
+  crit_override(Some(false))
   let boom = mk_move("だいばくはつ", "ノーマル", @model.Physical, 250, self_ko=true)
   let user = dst_mon("User", "ノーマル", 200, 180, 90, 40, 90, 180, boom)
   let ally = dst_mon("Ally", "ノーマル", 300, 40, 90, 40, 90, 20, dst_splash())
@@ -216,6 +217,7 @@ test "explosion hits the ally and damp blocks the whole move" {
   )
   assert_true(damp_hp[0] == 200 && damp_hp[1] == 300)
   assert_true(damp_opp[0] == 300 && damp_opp[1] == 300)
+  crit_override(None)
 }
 
 ///|
@@ -280,6 +282,7 @@ test "liquid ooze reverses one target, and spread drain is per target" {
 
 ///|
 test "recover and rest apply after a faster hit, weather heal stays at one half" {
+  crit_override(Some(false))
   let recover = mk_move(
     "じこさいせい",
     "ノーマル",
@@ -380,6 +383,7 @@ test "recover and rest apply after a faster hit, weather heal stays at one half"
   }
   assert_true(sun_hp[0] == half)
   assert_true(half != two_thirds)
+  crit_override(None)
 }
 
 ///|

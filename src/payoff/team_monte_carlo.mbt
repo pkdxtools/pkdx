@@ -104,19 +104,18 @@ fn best_expected_damage(
     } else {
       payoff_scaled_move(mv, atk_for_calc, dfn_eff, atk_hp, def_hp, hp_live, extra_live)
     }
-    let r = @damage.calc_damage(
-      build_input_with_ranks(
-        atk_for_calc,
-        dfn_eff,
-        mv_calc,
-        ar,
-        dr,
-        weather~,
-        field~,
-        protean_consumed=atk_consumed,
-        wall=hit_wall,
-      ),
+    let input = build_input_with_ranks(
+      atk_for_calc,
+      dfn_eff,
+      mv_calc,
+      ar,
+      dr,
+      weather~,
+      field~,
+      protean_consumed=atk_consumed,
+      wall=hit_wall,
     )
+    let r = @damage.calc_damage(input)
     // ばけのかわ (Disguise) greedy コヒーレンス: defender が intact な ばけのかわ
     // 持ちのとき、greedy が見る期待ダメージも「初段ブロック + chip」済みの reduced
     // 値にする。さもないと greedy が実際は無効化される攻撃を過大評価し、実ダメージ
@@ -125,18 +124,14 @@ fn best_expected_damage(
     // `disguise_reduced_mean` を variant 加重平均 (= avg_damage 相当) で適用する。
     // greedy は burn を模さないので atk_burn=false 固定 (best_expected_damage 全体
     // が burn 非考慮なのと整合)。
-    let avg = if def_disguise_intact && !r.is_immune {
-      let chip = r.defender_hp / 8
-      let mut acc = 0.0
-      for vi = 0; vi < r.variants.length(); vi = vi + 1 {
-        let v = r.variants[vi]
-        let mean = disguise_reduced_mean(v, mv.category, false, chip)
-        acc = acc + v.probability * mean.to_double()
-      }
-      acc
-    } else {
-      avg_damage(r)
-    }
+    // 急所は静的要素 (技・特性・道具) の急所キーだけ。揮発・毒は方策では見ない。
+    let avg = policy_avg_damage(
+      r,
+      input,
+      attack_crit_key(atk_eff, dfn_eff, false, false, mv_calc, 0, false),
+      mv.category,
+      def_disguise_intact,
+    )
     if avg > best {
       best = avg
     }
@@ -1341,6 +1336,8 @@ fn team_perform_attack(
   attacker_hp? : Int = -1,
   hp_live? : Int = 0,
   extra_live? : Int = 0,
+  atk_crit_boost? : Int = 0,
+  def_poisoned? : Bool = false,
 ) -> (Int, Int, Bool, Bool) {
   // まもる自体。バッファを渡したときだけ stall を進める。渡さない既存呼び出しは従来の return。
   if protect_io.length() >= 2 && is_protect_move(mv.name) {
@@ -1489,7 +1486,7 @@ fn team_perform_attack(
       mv, atk_for_calc, defender_eff, attacker_hp, defender_hp, hp_live, extra_live,
     )
   }
-  let r = @damage.calc_damage(
+  let r_plain = @damage.calc_damage(
     build_input_with_ranks(
       atk_for_calc,
       defender_eff,
@@ -1502,11 +1499,42 @@ fn team_perform_attack(
       wall=hit_wall,
     ),
   )
-  if r.is_immune {
+  if r_plain.is_immune {
     // タイプ / 特性で無効: ばけのかわ は剥がれず chip も無い (DP `compute_damage_variants`
     // の immune 早期 return と一致)。自己効果は caller の `team_apply_post_hit`
     // (immune=true) が止める。
     return (defender_hp, 0, false, true)
+  }
+  // 急所: 攻撃ごとに 1 回引く (連続技も 1 回)。期待値は DP のヒット別混合と一致する
+  // (線形性)。急所キーが NONE (急所なし / `PKDX_NO_CRIT=1`) のときは乱数を引かず、
+  // 旧経路と同じ rng 消費になる。急所時は急所表から 1 ロール引く。
+  let crit_key = attack_crit_key(
+    attacker_eff,
+    defender_eff,
+    false,
+    false,
+    mv_calc,
+    atk_crit_boost,
+    def_poisoned,
+  )
+  let crit_hit = rand_bool(rng, crit_probability(crit_key))
+  let r = if crit_hit {
+    @damage.calc_damage(
+      build_input_with_ranks(
+        atk_for_calc,
+        defender_eff,
+        mv_calc,
+        atk_rank,
+        def_rank,
+        weather~,
+        field~,
+        protean_consumed=atk_consumed,
+        wall=hit_wall,
+        critical=true,
+      ),
+    )
+  } else {
+    r_plain
   }
   // burn 半減: 従来の単一ロール挙動 (物理 → raw/2) を helper 化。ばけのかわ の
   // chip は特性由来の固定ダメージなので burn 半減しない (later-hits 分にのみ掛ける)。
@@ -2238,6 +2266,9 @@ pub fn team_rollout(
   // turn after the forced skip.
   let own_must_recharge : Array[Bool] = Array::make(own.length(), false)
   let opp_must_recharge : Array[Bool] = Array::make(opp.length(), false)
+  // 急所の揮発ブースト (きあいだめ = 2)。交代で出ていく側は 0 に戻す。
+  let own_crit_boost : Array[Int] = Array::make(own.length(), 0)
+  let opp_crit_boost : Array[Int] = Array::make(opp.length(), 0)
   // Stage 13: 回復技 / 天候設定 / LeechSeed / Wish 用の state を追加。
   // DP 側 `SwitchingGameState` の対応フィールドと同じ semantics:
   //   - weather / weather_turns_left: 1-element 配列で out-param スタイル
@@ -2803,6 +2834,7 @@ pub fn team_rollout(
             }
             clear_traced_slot(own_traced, own_active)
             clear_flash_fire_slot(own_flash_fire, own_active)
+            clear_crit_boost_slot(own_crit_boost, own_active)
             own_confusion = 0
             own_attract = 0
             opp_attract = 0
@@ -2836,6 +2868,7 @@ pub fn team_rollout(
             }
             clear_traced_slot(opp_traced, opp_active)
             clear_flash_fire_slot(opp_flash_fire, opp_active)
+            clear_crit_boost_slot(opp_crit_boost, opp_active)
             opp_confusion = 0
             own_attract = 0
             opp_attract = 0
@@ -3168,6 +3201,8 @@ pub fn team_rollout(
                 attacker_is_own=true,
                 screen_io=screen_buf,
                 hazard_io=hazard_buf,
+                atk_crit_boost=crit_boost_at(own_crit_boost, own_active),
+                def_poisoned=is_poisoned_at(opp_status, opp_active),
                 attacker_hp=own_hps[own_active],
                 hp_live~,
                 extra_live~,
@@ -3260,6 +3295,7 @@ pub fn team_rollout(
               )
               own_perish = own_perish_n
               opp_perish = opp_perish_n
+              mc_apply_focus_energy(mv_own, own_crit_boost, own_active)
               mc_thaw_target_after_secondary(opp_status, opp_active, mv_own, !res_immune && !res_bust && res_hp < before)
               if all_ko(own_hps) {
                 return -1.0
@@ -3441,6 +3477,8 @@ pub fn team_rollout(
                 attacker_is_own=false,
                 screen_io=screen_buf,
                 hazard_io=hazard_buf,
+                atk_crit_boost=crit_boost_at(opp_crit_boost, opp_active),
+                def_poisoned=is_poisoned_at(own_status, own_active),
                 attacker_hp=opp_hps[opp_active],
                 hp_live~,
                 extra_live~,
@@ -3533,6 +3571,7 @@ pub fn team_rollout(
               )
               opp_perish = opp_perish_n
               own_perish = own_perish_n
+              mc_apply_focus_energy(mv_opp, opp_crit_boost, opp_active)
               mc_thaw_target_after_secondary(own_status, own_active, mv_opp, !res_immune && !res_bust && res_hp < before)
               if all_ko(own_hps) {
                 return -1.0
@@ -3680,6 +3719,8 @@ pub fn team_rollout(
                 attacker_is_own=false,
                 screen_io=screen_buf,
                 hazard_io=hazard_buf,
+                atk_crit_boost=crit_boost_at(opp_crit_boost, opp_active),
+                def_poisoned=is_poisoned_at(own_status, own_active),
                 attacker_hp=opp_hps[opp_active],
                 hp_live~,
                 extra_live~,
@@ -3772,6 +3813,7 @@ pub fn team_rollout(
               )
               opp_perish = opp_perish_n
               own_perish = own_perish_n
+              mc_apply_focus_energy(mv_opp, opp_crit_boost, opp_active)
               mc_thaw_target_after_secondary(own_status, own_active, mv_opp, !res_immune && !res_bust && res_hp < before)
               if all_ko(own_hps) {
                 return -1.0
@@ -3951,6 +3993,8 @@ pub fn team_rollout(
                 attacker_is_own=true,
                 screen_io=screen_buf,
                 hazard_io=hazard_buf,
+                atk_crit_boost=crit_boost_at(own_crit_boost, own_active),
+                def_poisoned=is_poisoned_at(opp_status, opp_active),
                 attacker_hp=own_hps[own_active],
                 hp_live~,
                 extra_live~,
@@ -4043,6 +4087,7 @@ pub fn team_rollout(
               )
               own_perish = own_perish_n
               opp_perish = opp_perish_n
+              mc_apply_focus_energy(mv_own, own_crit_boost, own_active)
               mc_thaw_target_after_secondary(opp_status, opp_active, mv_own, !res_immune && !res_bust && res_hp < before)
               if all_ko(own_hps) {
                 return -1.0
@@ -4152,6 +4197,8 @@ pub fn team_rollout(
               attacker_is_own=true,
               screen_io=screen_buf,
                 hazard_io=hazard_buf,
+              atk_crit_boost=crit_boost_at(own_crit_boost, own_active),
+              def_poisoned=is_poisoned_at(opp_status, opp_active),
               attacker_hp=own_hps[own_active],
               hp_live~,
               extra_live~,
@@ -4244,6 +4291,7 @@ pub fn team_rollout(
             )
             own_perish = own_perish_n
             opp_perish = opp_perish_n
+            mc_apply_focus_energy(mv_own, own_crit_boost, own_active)
             mc_thaw_target_after_secondary(opp_status, opp_active, mv_own, !res_immune && !res_bust && res_hp < before)
             if all_ko(own_hps) {
               return -1.0
@@ -4352,6 +4400,8 @@ pub fn team_rollout(
               attacker_is_own=false,
               screen_io=screen_buf,
                 hazard_io=hazard_buf,
+              atk_crit_boost=crit_boost_at(opp_crit_boost, opp_active),
+              def_poisoned=is_poisoned_at(own_status, own_active),
               attacker_hp=opp_hps[opp_active],
               hp_live~,
               extra_live~,
@@ -4444,6 +4494,7 @@ pub fn team_rollout(
             )
             opp_perish = opp_perish_n
             own_perish = own_perish_n
+            mc_apply_focus_energy(mv_opp, opp_crit_boost, opp_active)
             mc_thaw_target_after_secondary(own_status, own_active, mv_opp, !res_immune && !res_bust && res_hp < before)
             if all_ko(own_hps) {
               return -1.0

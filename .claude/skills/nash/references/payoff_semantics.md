@@ -179,6 +179,7 @@ Team-level の 2 段階パイプライン。SwitchingGame DP (refine turn_limit 
 2. **Phase B — Nash-weighted pruning**: screening 行列に Nash 均衡を解き、相手の Nash 戦略下での期待値で各行/列をスコアリング。top-`ceil(n * keep_top_quantile)` 行/列だけ残す (昇順ソート)
    - `row_score[i] = Σ_j col_nash[j] × A[i,j]` (row 視点)
    - `col_score[j] = -Σ_i row_nash[i] × A[i,j]` (column 視点、符号反転)
+   - 均衡は選出結果と同じ `solve_with_fallback` で解く。simplex の解は `verify_simplex` で検算し、通らなければ修復 LP、fictitious play、MWU の順に替える。tol と iterations は入力の `nash_solver_config`
    - Nash support の選出はすべてゲーム値で同率首位になるため、`ceil(n * q) ≥ |Nash support|` であれば support が枝刈りされることは数学的に保証される
    - 旧方式 (mean-based) は「平均的に弱いが Nash support に入る specialist 選出」を落とすリスクがあったため廃止
 3. **Phase C — Refine**: 残存 sub-matrix `R[i', j'] = switching_game_winrate(..., DP_TURN_LIMIT)` で精密評価

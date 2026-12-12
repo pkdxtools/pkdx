@@ -78,7 +78,7 @@ fn version_option() -> @admiral.OptionDef {
 fn regulation_option() -> @admiral.OptionDef {
   @admiral.string(
     "regulation",
-    description="Regulation filter (e.g. M-C). Only valid with --version champions",
+    description="Regulation filter (e.g. M-D). Only valid with --version champions",
     default=Some(""),
   )
 }
@@ -156,7 +156,7 @@ fn ctx_game(ctx : @admiral.Context) -> GameContext {
     pkdx_exit(1)
   }
   // Canonicalize the explicit `--regulation` value so case-insensitive input
-  // (e.g. `m-c`) resolves to the registered name (`M-C`). 未登録の名前は
+  // (e.g. `m-d`) resolves to the registered name (`M-D`). 未登録の名前は
   // ここで明示的に弾き、後続で silent no-op になる経路を作らない。
   // (旧アーキでは is_available() がここを通った値で filter していたが、
   //  champions.db 分離後は DB 自体がレギュレーション準拠サブセットを保持し、
@@ -232,7 +232,7 @@ fn cmd_regulation() -> @admiral.CommandDef {
   let subs : Array[@admiral.CommandDef] = [
     @admiral.command(
       name="get",
-      description="Print the active regulation (default M-C when unset)",
+      description="Print the active regulation (default M-D when unset)",
       run=Some(fn(_ctx) {
         let r = read_box_regulation_or_default()
         println(r.regulation)
@@ -244,13 +244,13 @@ fn cmd_regulation() -> @admiral.CommandDef {
       positionals=[
         @admiral.positional(
           "name",
-          description="Regulation name (e.g. M-C)",
+          description="Regulation name (e.g. M-D)",
           required=true,
         ),
       ],
       run=Some(fn(ctx) {
         let name = ctx_str(ctx, "name")
-        // Accept any case (`m-c`, `M-C`, …) and persist the canonical
+        // Accept any case (`m-d`, `M-D`, …) and persist the canonical
         // form. Keeps the documented `pkdx regulation set m-a` flow
         // working without surprising the rest of the codebase, which
         // compares regulation names exactly.

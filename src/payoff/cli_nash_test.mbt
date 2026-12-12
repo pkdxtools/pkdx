@@ -591,13 +591,13 @@ fn degenerate_60_input(extra : String) -> String {
 }
 
 ///|
-test "nash_solve_degenerate_60x60_uses_fictitious_play_fallback" {
+test "nash_solve_degenerate_60x60_repair_certifies_simplex" {
   let m = solve_obj(degenerate_60_input(""))
-  assert_true(str_field(m, "nash_solver") == "fictitious_play")
+  assert_true(str_field(m, "nash_solver") == "simplex")
   let v = num_field(m, "value")
   assert_true(v >= -0.23 && v <= 0.28)
   let expl = num_field(m, "exploitability")
-  assert_true(expl < 0.05)
+  assert_true(expl <= 1.0e-9)
   let row = num_array_field(m, "row_strategy")
   let col = num_array_field(m, "col_strategy")
   assert_eq(row.length(), 60)
@@ -607,20 +607,13 @@ test "nash_solve_degenerate_60x60_uses_fictitious_play_fallback" {
 }
 
 ///|
-test "nash_solve_degenerate_60x60_tight_tol_raises_fallback_exhausted" {
+test "nash_solve_degenerate_60x60_tight_tol_keeps_repair" {
+  // `tol` governs only the iterative chain. The repair certifies the pair first.
   let input = degenerate_60_input(
     ",\"nash_solver_config\":{\"tol\":1e-10,\"iterations\":100}",
   )
-  try @payoff.run_nash_solve(input) catch {
-    NashFallbackExhausted(simplex_err~, fp_expl~, mwu_expl~) => {
-      assert_true(simplex_err.length() > 0)
-      assert_true(fp_expl >= 1.0e-10)
-      assert_true(mwu_expl >= 1.0e-10)
-    }
-    _ => fail("expected NashFallbackExhausted")
-  } noraise {
-    _ => fail("expected run_nash_solve to raise")
-  }
+  let m = solve_obj(input)
+  assert_true(str_field(m, "nash_solver") == "simplex")
 }
 
 ///|

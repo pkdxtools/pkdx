@@ -97,19 +97,20 @@ test "wrong simplex value on the 60x60 choice game: raw result is rejected" {
 }
 
 ///|
-test "wrong simplex value on the 60x60 choice game: solve_with_fallback returns a verified pair" {
+test "wrong simplex value on the 60x60 choice game: solve_with_fallback returns a repaired, verified pair" {
   let m = wrong_value_fixture()
   let result = solve_with_fallback(m)
-  assert_true(result.solver_path != Simplex)
+  // The primary simplex is rejected; the repair LP certifies a pair itself.
+  inspect(result.solver_path, content="Simplex")
   assert_true(result.value >= -1.0 && result.value <= 1.0)
   let (lower, upper) = guaranteed_interval(m, result.row_strategy, result.col_strategy)
   assert_true(
     result.value >= lower - SIMPLEX_VERIFY_TOL &&
     result.value <= upper + SIMPLEX_VERIFY_TOL,
   )
-  // The reported exploitability is the measured width, under the config.tol default.
+  // The reported exploitability is the measured width, within the verification tolerance.
   assert_true((result.exploitability - (upper - lower)).abs() < 1.0e-12)
-  assert_true(result.exploitability < 0.05)
+  assert_true(result.exploitability <= verify_tolerance(m))
   assert_prob(result.row_strategy.to_array(), 60)
   assert_prob(result.col_strategy.to_array(), 60)
 }
@@ -118,7 +119,8 @@ test "wrong simplex value on the 60x60 choice game: solve_with_fallback returns 
 test "rejected simplex keeps its reason when the fallback chain is exhausted" {
   let m = wrong_value_fixture()
   let tight : NashSolverConfig = { tol: 1.0e-10, iterations: 100 }
-  try solve_with_fallback(m, config=tight) catch {
+  // The repair certifies this matrix, so the chain is driven directly with the rejection reason.
+  try iterative_fallback(m, tight, "simplex verification failed: test") catch {
     NashFallbackExhausted(simplex_err~, fp_expl~, mwu_expl~) => {
       assert_true(simplex_err.contains("simplex verification failed"))
       assert_true(fp_expl >= 1.0e-10)

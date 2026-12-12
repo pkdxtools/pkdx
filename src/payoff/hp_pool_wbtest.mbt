@@ -290,7 +290,7 @@ test "combatant_max_hp: unchanged by mega evolution" {
     assert_eq(combatant_max_hp(mc_flatten_mega(c)), expected[i])
   }
   match effective_combatant(stats_only, true).actual_stats {
-    Some(a) => assert_eq(a, [187, 0, 0, 0, 0, 0])
+    Some(a) => assert_eq(a, [187, 0, 0, 0, 0, 130])
     None => fail("post-mega view must keep the HP override")
   }
 }

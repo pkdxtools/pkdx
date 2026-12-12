@@ -119,6 +119,75 @@ pub fn combatant_max_hp(c : Combatant) -> Int {
 }
 
 ///|
+/// 行動順に使う Lv50 の素早さ。ランク・スカーフ・まひ・天候の特性はこの数に
+/// 掛ける。`c.pokemon.spe` は種族値。
+///
+/// `actual_stats` の S があればそれ。無ければ種族値に `stat_points` の S
+/// (無ければ 0) と `nature` (無ければ無補正) を入れて計算する。どちらも
+/// 無ければ無振り・無補正で、Champions (SP0) も Standard (IV31・EV0) も
+/// 種族値 + 20。メガ後の S は `effective_combatant` が決める。
+/// 種族値 0 以下 (欠けた入力・空きスロット) は 0。
+pub fn combatant_speed(c : Combatant) -> Int {
+  match c.actual_stats {
+    Some(arr) if arr.length() > 5 && arr[5] > 0 => arr[5]
+    _ if c.pokemon.spe <= 0 => 0
+    _ => {
+      let pt = match c.stat_points {
+        Some(p) if p.length() == 6 => p[5]
+        _ => 0
+      }
+      let (num, den) = speed_nature_mult(c)
+      speed_stat(c, c.pokemon.spe, pt, num, den)
+    }
+  }
+}
+
+///|
+/// 種族値 `base` の S 実数値。Standard の IV は `ivs` の S (無ければ 31)。
+fn speed_stat(
+  c : Combatant,
+  base : Int,
+  pt : Int,
+  num : Int,
+  den : Int,
+) -> Int {
+  match c.stat_system {
+    @model.Champions => @damage.calc_other_champions(base, pt, num, den)
+    @model.Standard => {
+      let iv = match c.ivs {
+        Some(arr) if arr.length() == 6 => arr[5]
+        _ => 31
+      }
+      @damage.calc_other_full(base, iv, pt, num, den)
+    }
+  }
+}
+
+///|
+fn speed_nature_mult(c : Combatant) -> (Int, Int) {
+  match c.nature {
+    Some(n) => @model.nature_mult_int(n, @model.StatIndex::Spe)
+    None => (1, 1)
+  }
+}
+
+///|
+/// 実数値の式。Standard の IV は `ivs` (無ければ 31 揃い)。
+fn combatant_stat_model(c : Combatant) -> @damage.StatModel {
+  match c.stat_system {
+    @model.Champions => @damage.Champions
+    @model.Standard => {
+      let ivs : FixedArray[Int] = match c.ivs {
+        Some(arr) if arr.length() == 6 =>
+          [arr[0], arr[1], arr[2], arr[3], arr[4], arr[5]]
+        _ => [31, 31, 31, 31, 31, 31]
+      }
+      @damage.Standard(ivs~)
+    }
+  }
+}
+
+///|
 /// `actual_stats` は `[H, A, B, C, D, Spe]` 順の HABCDS 配列。engine.mbt の
 /// `stat_resolution` と同じ分岐を payoff 層でも辿る:
 ///   - ボディプレス → 攻撃側 Def (index 2)

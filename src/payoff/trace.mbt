@@ -277,7 +277,7 @@ fn entry_speed_of(
     return 0
   }
   let mon = effective_combatant(team[slot], slot_is_mega(megaed, slot))
-  let spe = mon.pokemon.spe
+  let spe = combatant_speed(mon)
   let staged = if ranks.length() > 4 {
     effective_speed(spe, ranks[4])
   } else {

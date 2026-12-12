@@ -179,10 +179,11 @@ fn perish_speed(
   item_consumed : Bool,
 ) -> Int {
   let eff = effective_combatant(c, mega)
+  let spe = combatant_speed(eff)
   let staged = if ranks.length() > 4 {
-    effective_speed(eff.pokemon.spe, ranks[4])
+    effective_speed(spe, ranks[4])
   } else {
-    eff.pokemon.spe
+    spe
   }
   let scarf = speed_after_choice_scarf(staged, eff.item, item_consumed)
   if para { scarf / 2 } else { scarf }

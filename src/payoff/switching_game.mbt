@@ -597,13 +597,12 @@ fn effective_combatant(
       }
       // mega 後は base が変化するため、pre-mega `actual_stats` はそのまま
       // 使えない。`stat_points` + `nature` が残っていれば post-mega base から
-      // 実数値を再計算する。残っていないときは engine 既定投資に落とす。
-      // HP は `recompute_actual_stats_for_mega` / `mega_hp_only_stats` が
-      // pre-mega の `combatant_max_hp` に固定する。
+      // 実数値を再計算する。残っていないときは A〜D を engine 既定投資に落とし、
+      // H と S だけ `mega_carried_stats` が pre-mega から引き継ぐ。
       let post_mega_actual_stats = match
         recompute_actual_stats_for_mega(effective_pokemon, c) {
         Some(arr) => Some(arr)
-        None => mega_hp_only_stats(c)
+        None => mega_carried_stats(effective_pokemon, c)
       }
       {
         pokemon: effective_pokemon,
@@ -640,8 +639,8 @@ fn effective_combatant(
 ///|
 /// Recompute `actual_stats` for the post-mega Pokemon using the combatant's
 /// `stat_points` and `nature`. Returns `None` when either input is missing
-/// (the caller keeps only the HP via `mega_hp_only_stats`, so the engine falls
-/// back to its default investment for the other post-mega stats).
+/// (the caller keeps only the HP and Speed via `mega_carried_stats`, so the
+/// engine falls back to its default investment for the other post-mega stats).
 ///
 /// HP is not changed by mega evolution, so HP is the pre-mega
 /// `combatant_max_hp` (pre-mega `actual_stats` H when present, otherwise the
@@ -666,15 +665,7 @@ fn recompute_actual_stats_for_mega(
     Some(n) => n
     None => return None
   }
-  let ivs : FixedArray[Int] = match pre.ivs {
-    Some(arr) if arr.length() == 6 =>
-      [arr[0], arr[1], arr[2], arr[3], arr[4], arr[5]]
-    _ => [31, 31, 31, 31, 31, 31]
-  }
-  let model : @damage.StatModel = match pre.stat_system {
-    @model.Champions => @damage.Champions
-    @model.Standard => @damage.Standard(ivs~)
-  }
+  let model = combatant_stat_model(pre)
   let bases : FixedArray[Int] = [
     post_mega.hp,
     post_mega.atk,
@@ -704,13 +695,65 @@ fn recompute_actual_stats_for_mega(
 
 ///|
 /// `stat_points` か `nature` が無く再計算できないメガ後の `actual_stats`。
-/// pre-mega の `actual_stats` に H があれば H だけ残し、他は 0 (engine の
-/// override なし = 既定投資) にする。H が無ければ `None` (既定 HP は
-/// 種族値から同じ数になる)。
-fn mega_hp_only_stats(pre : Combatant) -> Array[Int]? {
-  match pre.actual_stats {
-    Some(a) if a.length() > 0 && a[0] > 0 => Some([a[0], 0, 0, 0, 0, 0])
-    _ => None
+/// H は pre-mega の `actual_stats` の H、S は pre-mega の S をメガの種族値へ
+/// 移した数 (`mega_speed_from_actual`)。A〜D は 0 (engine の override なし =
+/// 既定投資)。H も S も無ければ `None` (既定 HP は種族値から同じ数になり、
+/// S は `combatant_speed` がメガの種族値と残った `stat_points` / `nature`
+/// から計算する)。
+fn mega_carried_stats(
+  post_mega : @model.Pokemon,
+  pre : Combatant,
+) -> Array[Int]? {
+  let (h, s) = match pre.actual_stats {
+    Some(a) => {
+      let h = if a.length() > 0 && a[0] > 0 { a[0] } else { 0 }
+      let s = if a.length() > 5 && a[5] > 0 {
+        mega_speed_from_actual(pre, a[5], post_mega.spe)
+      } else {
+        0
+      }
+      (h, s)
+    }
+    None => (0, 0)
+  }
+  if h > 0 || s > 0 {
+    Some([h, 0, 0, 0, 0, s])
+  } else {
+    None
+  }
+}
+
+///|
+/// pre-mega の S 実数値を、同じ振りのままメガの種族値へ移す。振り (SP / IV・EV)
+/// は性格補正の前に種族値へ足されるので、補正を外した数に種族値の差を足して
+/// 補正を掛け直す。性格が無いときは S と種族値で決める: 無補正で届く範囲
+/// (無振り〜最大振り) なら無補正、上なら 1.1、下なら 0.9。範囲が重なる S は
+/// 無補正として扱う。
+fn mega_speed_from_actual(
+  pre : Combatant,
+  pre_s : Int,
+  mega_base : Int,
+) -> Int {
+  let base = pre.pokemon.spe
+  let (num, den) = match pre.nature {
+    Some(_) => speed_nature_mult(pre)
+    None => {
+      let max_pt = combatant_stat_model(pre).limits().max_per_stat
+      if pre_s > speed_stat(pre, base, max_pt, 1, 1) {
+        (11, 10)
+      } else if pre_s < speed_stat(pre, base, 0, 1, 1) {
+        (9, 10)
+      } else {
+        (1, 1)
+      }
+    }
+  }
+  let raw = (pre_s * den + num - 1) / num
+  let s = (raw + mega_base - base) * num / den
+  if s > 0 {
+    s
+  } else {
+    0
   }
 }
 
@@ -1093,8 +1136,8 @@ fn crit_mixed_outcomes(
 /// `atk_rank` / `def_rank` for the test fixtures that pass rank 0 directly.
 ///
 /// MVP simplifications:
-///   - Speed ranks default to 0 (base speed comparison). Compute-time speed
-///     rank is not propagated through `compute_damage_variants` today.
+///   - Speed ranks default to 0 (`combatant_speed` comparison). Compute-time
+///     speed rank is not propagated through `compute_damage_variants` today.
 ///   - Status / burn of the opponent side is not propagated into Step 1.
 fn reflect_damage_outcomes(
   kind : @damage.ReflectKind,
@@ -1264,17 +1307,10 @@ fn compute_p_slow(
     // reflect at -5). Reflect fails.
     return 0.0
   }
-  // Equal priority → base speed comparison. Use base speed (or actual_stats
-  // speed if provided) at rank 0 since compute_damage_variants does not
-  // currently propagate per-side speed ranks.
-  let atk_spe = match attacker.actual_stats {
-    Some(stats) if stats[5] > 0 => stats[5]
-    _ => attacker.pokemon.spe
-  }
-  let def_spe = match defender.actual_stats {
-    Some(stats) if stats[5] > 0 => stats[5]
-    _ => defender.pokemon.spe
-  }
+  // Equal priority → Lv50 speed comparison at rank 0 since
+  // compute_damage_variants does not currently propagate per-side speed ranks.
+  let atk_spe = combatant_speed(attacker)
+  let def_spe = combatant_speed(defender)
   if atk_spe < def_spe {
     1.0
   } else if atk_spe > def_spe {

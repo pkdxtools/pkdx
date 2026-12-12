@@ -157,7 +157,7 @@ ls box/teams/*.meta.json
 # シングルに double_turn / double_dp / double_rollout は付けない。
 ```
 
-**重要**: `base_stats{h,a,b,c,d,s}` と `hp`/`atk`/`def`/`spa`/`spd`/`spe` は、どちらも種族値として読まれる。Lv50 の実数値は `actual_stats{h,a,b,c,d,s}` に入れる。Champions スクショ取り込み経由なら `actual_stats` が揃っているが、skill 手順で作成した場合は種族値のみの可能性がある。`actual_stats` の無い体は、ダメージ計算が攻撃側 SP32・性格補正 1.1、防御側 SP0・無補正の既定を使い、HP (初期 HP と HP 比の分母) は防御側と同じ無振りの Lv50 HP になる (例: カバルドン 種族値 108 → 183)。`actual_stats` がある体はその H を使う。足りないデータ (実数値、priority、stat_effects 等) がある場合はユーザーに補完を促す。
+**重要**: `base_stats{h,a,b,c,d,s}` と `hp`/`atk`/`def`/`spa`/`spd`/`spe` は、どちらも種族値として読まれる。Lv50 の実数値は `actual_stats{h,a,b,c,d,s}` に入れる。Champions スクショ取り込み経由なら `actual_stats` が揃っているが、skill 手順で作成した場合は種族値のみの可能性がある。`actual_stats` の無い体は、ダメージ計算が攻撃側 SP32・性格補正 1.1、防御側 SP0・無補正の既定を使い、HP (初期 HP と HP 比の分母) は防御側と同じ無振りの Lv50 HP になる (例: カバルドン 種族値 108 → 183)。`actual_stats` がある体はその H を使う。行動順の素早さも Lv50 の実数値で、`actual_stats` の S、無ければ種族値と `stat_points` の S・`nature` から計算した数、どれも無ければ無振り・無補正 (種族値 + 20) になる。S に振った体や性格で S が上がる体は、`actual_stats` か `stat_points` / `nature` を入れないと遅い側に数えられる。メガ後はメガの種族値に同じ振り (`stat_points` / `nature` が無いときは pre-mega の S から振りを戻す)。足りないデータ (実数値、priority、stat_effects 等) がある場合はユーザーに補完を促す。
 
 #### モデル選択肢 (`team_payoff_model` フィールド)
 

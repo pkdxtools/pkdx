@@ -14,6 +14,7 @@
 
 ///|
 /// 最大 HP を `actual_stats` で固定した使用者。`type1` で タイプを変えられる。
+/// 行動順は `actual_stats` の S を読むので、`spe` は S にも入れる。
 fn sbr_user(
   hp : Int,
   ability? : String = "",
@@ -26,7 +27,7 @@ fn sbr_user(
   let mvs = if moves.length() == 0 { [mv] } else { moves }
   let p = { ..im_pokemon("SbUser", spe=spe), type1 }
   let c = im_combatant(p, mvs, ability=ability)
-  { ..c, actual_stats: Some([hp, 100, 100, 100, 100, 100]) }
+  { ..c, actual_stats: Some([hp, 100, 100, 100, 100, spe]) }
 }
 
 ///|

@@ -353,7 +353,7 @@ stateDiagram-v2
   Trans: transition_with_cache
   note right of Trans
     UseMove x UseMove:
-      turn_order_sign(優先度→effective_speed)
+      turn_order_sign(優先度→Lv50 素早さ combatant_speed×ランク)
       per_side_attempt: accuracy / paralyze full / sleep /
         recharge の Bernoulli 試行 (行動可否のみ)
       damage_variants_cached → DamageOutcome[]

@@ -130,7 +130,9 @@ test "immune accuracy: a ground lead switching to a ghost does not roll jump kic
 ///|
 /// The #223 select regression on crash_reckless_6v6_t3 was this cell. The
 /// ghost bench switches in and back out; jump kick must still be able to miss
-/// the ground it actually hits. The value is the pre-#223 `pkdx select` cell.
+/// the ground it actually hits. The pre-#223 `pkdx select` cell was
+/// -0.08800084874647274 with the base-stat HP pool; the value below uses the
+/// Lv50 max HP (`combatant_max_hp`) for the pool and the crash loss.
 test "immune accuracy: reckless HJK cell matches the pre-regression select value" {
   crit_override(Some(false))
   let hjk = isw_jump()
@@ -151,7 +153,7 @@ test "immune accuracy: reckless HJK cell matches the pre-regression select value
     isw_champ("GhostB", "ゴースト", "どく", "", 200, 130, 100, 110, 100, 90, [diveg, splash]),
   ]
   let v = switching_game_winrate(mine, opp, 3)
-  assert_true(isw_near(v, -0.08800084874647274))
+  assert_true(isw_near(v, -0.061740956102588784))
   crit_override(None)
 }
 

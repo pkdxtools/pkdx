@@ -21,7 +21,7 @@ fn de_mon(
     mega_form: None,
     nature: None,
     stat_points: None,
-    actual_stats: None,
+    actual_stats: pool_hp_stats(hp),
     ivs: None,
     gender: Gender::Unknown,
   }

@@ -59,7 +59,12 @@ fn with_max_hp_recoil(
   let atk_is_mega = attacker_slot < atk_megaed.length() &&
     atk_megaed[attacker_slot]
   let eff = effective_combatant(attacker_team[attacker_slot], atk_is_mega)
-  let loss = max_hp_recoil_loss(mv, eff.ability, effective_hp(eff), triggered)
+  let loss = max_hp_recoil_loss(
+    mv,
+    eff.ability,
+    combatant_max_hp(eff),
+    triggered,
+  )
   if loss <= 0 {
     return state
   }
@@ -100,7 +105,7 @@ fn team_apply_max_hp_recoil(
   let loss = max_hp_recoil_loss(
     mv,
     attacker_c.ability,
-    effective_hp(attacker_c),
+    combatant_max_hp(attacker_c),
     triggered,
   )
   if loss > 0 {

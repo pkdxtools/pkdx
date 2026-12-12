@@ -16,7 +16,7 @@
 ///|
 fn mr_user(name : String, accuracy : Int, ability : String) -> Combatant {
   let mv = mk_move(name, "はがね", @model.Special, 140, accuracy=accuracy)
-  // DP / MC の初期 HP と HP 比率の分母は pokemon.hp (= 実数値) を使うため、actual_stats と揃える。
+  // DP / MC の初期 HP と HP 比率の分母は actual_stats の H (combatant_max_hp)。
   let p = mk_pokemon("MrUser", "はがね", "", 200, 100, 100, 100, 100, 100)
   let c = pl_cmb(p, [mv], ability=ability)
   { ..c, actual_stats: Some([200, 100, 100, 100, 100, 100]) }

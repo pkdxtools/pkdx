@@ -208,7 +208,9 @@ test "spiky shield chips a contact hit and magic guard takes none" {
     None,
   )
   assert_true(my_hp[0] == 184)
-  assert_true(opp_hp[0] == 160 - 160 / 8)
+  // 種族値 160 の最大 HP は 235。ニードルガードの 1/8 も 235 から取る。
+  assert_eq(combatant_max_hp(opp), 235)
+  assert_eq(opp_hp[0], 235 - 235 / 8)
   let guarded = {
     ..mk_combatant(
       mk_pokemon("Guard", "ノーマル", "", 160, 150, 80, 40, 80, 120),
@@ -227,7 +229,7 @@ test "spiky shield chips a contact hit and magic guard takes none" {
     Some(@doubles.UseOn(0, @doubles.MyLeft)),
     None,
   )
-  assert_true(safe_hp[0] == 160)
+  assert_eq(safe_hp[0], 235)
 }
 
 ///|

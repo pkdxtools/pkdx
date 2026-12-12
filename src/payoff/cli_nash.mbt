@@ -613,7 +613,7 @@ fn mean_damage_ratio(a : Combatant, d : Combatant) -> Double {
   if count == 0 {
     return 0.0
   }
-  let denom = effective_hp(d).to_double()
+  let denom = combatant_max_hp(d).to_double()
   if denom <= 0.0 {
     return 0.0
   }

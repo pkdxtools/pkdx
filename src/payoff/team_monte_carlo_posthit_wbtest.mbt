@@ -32,7 +32,7 @@ priv struct PostHitCtx {
 ///|
 /// 単スロット側の dummy combatant を作る (status moves / damaging moves の
 /// post-hit semantics 検証で、healing / weather / LeechSeed 系の追加引数は
-/// すべて初期値で十分)。max_hp は `effective_hp` 経由でしか参照されないので
+/// すべて初期値で十分)。max_hp は `combatant_max_hp` 経由でしか参照されないので
 /// pokemon.hp = 200 のままで OK。
 /// wbtest は `_test.mbt` のヘルパー (mk_pokemon / mk_combatant) を import
 /// できないため、本ファイル内に最小フィクスチャを inline で持つ。

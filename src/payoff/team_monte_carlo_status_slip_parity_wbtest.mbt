@@ -1,9 +1,8 @@
 ///|
 /// やけど / どく / もうどく のターン終了ダメージ。
 /// DP (`apply_eot`) と MC (`team_rollout`) は同じ `eot_slip_active` を、
-/// バトルの HP プール (`status_slip_max_hp` = `pokemon.hp`) で呼ぶ。
-/// `effective_hp` を分母にするとプールより大きい chip になり、瀕死の閾値で
-/// 平均ダメージ (DP) と 16 乱数の 1 つ (MC) が割れる。
+/// バトルの HP プール (`combatant_max_hp`) で呼ぶ。
+/// フィクスチャの HP の数字は最大 HP (`with_pool_hp` と同じ固定)。
 
 ///|
 fn slip_move(
@@ -70,21 +69,27 @@ fn slip_cmb(p : @model.Pokemon, moves : Array[@model.Move]) -> Combatant {
     mega_form: None,
     nature: None,
     stat_points: None,
-    actual_stats: None,
+    actual_stats: pool_hp_stats(p.hp),
     ivs: None,
     gender: Gender::Unknown,
   }
 }
 
 ///|
-/// `actual_stats` が無いので `effective_hp` は種族値 160 から Lv50 の投資込み
-/// HP (267) を返す。プールは 160。誤った分母ならやけどは 267/16 = 16 で
-/// 160 → 144 になる。プールなら 160/16 = 10 で 150。
-test "apply_eot status slip uses the battle HP pool, not invested effective HP" {
+/// プール 160 ならやけどは 160/16 = 10 で 150。種族値 160 だけの入力は
+/// 最大 HP 235 で、235/16 = 14 減って 221。
+test "apply_eot status slip uses the battle HP pool" {
   let poke = slip_poke("s", 160, 100)
   let c = slip_cmb(poke, [])
-  assert_true(status_slip_max_hp(c) == 160)
-  assert_true(effective_hp(c) != 160)
+  assert_true(combatant_max_hp(c) == 160)
+  let raw = { ..c, actual_stats: None }
+  assert_eq(combatant_max_hp(raw), 235)
+  let raw_burned = apply_eot(
+    mk_test_state(1, 235, 235, @model.Burn, @model.None),
+    [raw],
+    [raw],
+  )
+  @debug.assert_eq(raw_burned.my_hps[0], 221)
   let team = [c]
   let burned = apply_eot(
     mk_test_state(1, 160, 160, @model.Burn, @model.None),
@@ -132,9 +137,9 @@ test "apply_eot status slip uses the battle HP pool, not invested effective HP" 
     @model.BadPoison(n) => @debug.assert_eq(n, 2)
     _ => assert_true(false)
   }
-  // Champions でも分母はプール。SP 込みの effective_hp にはしない。
+  // Champions でも分母はプール。
   let ch = { ..c, stat_system: @model.Champions }
-  assert_true(effective_hp(ch) != 160)
+  assert_eq(combatant_max_hp({ ..ch, actual_stats: None }), 235)
   let ch_burn = apply_eot(
     mk_test_state(1, 160, 160, @model.Burn, @model.None),
     [ch],
@@ -162,7 +167,6 @@ fn slip_values(
 /// 変化技 100% はダメージ乱数が無い。4 ターン、HP 160。
 /// やけど 10*4=40 → 0.125、どく 20*4=80 → 0.25、
 /// もうどく 10+20+30+40=100 → 0.3125。
-/// `effective_hp` 分母 (267) だと 0.2 / 0.4125 / 1.0 になり、この値と一致しない。
 test "DP/MC parity: 100% burn, poison, and toxic vs Splash use the pool fraction" {
   let splash = [slip_move("はねる", @model.Status, 0, None)]
   let (dp_splash, mc_splash) = slip_values(splash, splash, 160, 32, 11UL)
@@ -189,8 +193,7 @@ test "DP/MC parity: 100% burn, poison, and toxic vs Splash use the pool fraction
 ///|
 /// 特殊 威力 70 の乱数は 55..66。4 発の最大は 264。HP 360 なら、プール分母の
 /// やけど (360/16 = 22) と どく (360/8 = 45) を足しても、DP と MC の差は
-/// 0.02 未満。`effective_hp` 分母 (467) だと やけど約 0.08、どく約 0.04 で
-/// しきい値を超える。HP 240 は 4*60 でちょうど瀕死、HP 260 の 30% やけどの差は
+/// 0.02 未満。HP 240 は 4*60 でちょうど瀕死、HP 260 の 30% やけどの差は
 /// プール分母でも約 0.03 なので、どちらもここには置かない。
 test "DP/MC parity: 30% burn and poison at HP 360 stay within 0.02" {
   crit_override(Some(false))

@@ -307,7 +307,7 @@ fn apply_protect_contact(
     if attacker_slot >= hps.length() || hps[attacker_slot] <= 0 {
       return state
     }
-    let chip = spiky_chip(eff.ability, effective_hp(eff))
+    let chip = spiky_chip(eff.ability, combatant_max_hp(eff))
     if chip <= 0 {
       return state
     }
@@ -462,7 +462,7 @@ fn mc_apply_protect_contact(
     if slot >= hps.length() || hps[slot] <= 0 {
       return
     }
-    let chip = spiky_chip(attacker.ability, effective_hp(attacker))
+    let chip = spiky_chip(attacker.ability, combatant_max_hp(attacker))
     if chip > 0 {
       hps[slot] = clamp_zero(hps[slot] - chip)
     }

@@ -37,7 +37,7 @@ fn rg_combatant(
     mega_form,
     nature: None,
     stat_points: None,
-    actual_stats: None,
+    actual_stats: pool_hp_stats(pokemon.hp),
     ivs: None,
     gender: Gender::Unknown,
   }

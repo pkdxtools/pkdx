@@ -263,9 +263,9 @@ test "double_dp replaces a koed foe before the next exact turn" {
     0.0,
   )
   assert_true(double_move_mean(fast, wall, hit) == 0)
-  assert_true(double_move_mean(fast, frail, hit) > frail.pokemon.hp)
-  assert_true(double_move_mean(fast, revenge, hit) > revenge.pokemon.hp)
-  assert_true(double_move_mean(revenge, fast, hit) < fast.pokemon.hp)
+  assert_true(double_move_mean(fast, frail, hit) > combatant_max_hp(frail))
+  assert_true(double_move_mean(fast, revenge, hit) > combatant_max_hp(revenge))
+  assert_true(double_move_mean(revenge, fast, hit) < combatant_max_hp(fast))
   assert_true(dp_quiet > dp_rev)
   // 補充の Nash と段階 2 の貪欲は、犠牲交代の評価でわずかに分かれる。
   assert_true(dd_gap(dp_rev, rolled) < 0.02)

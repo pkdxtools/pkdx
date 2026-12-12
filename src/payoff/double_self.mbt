@@ -20,7 +20,7 @@
 /// 変えない（シングルの出力を変えない）。最大 HP 反動とわるあがきはここでは
 /// 扱わない。
 ///
-/// 回復の最大 HP は盤面と同じ `pokemon.hp`。天候は無いので天候依存回復は
+/// 回復の最大 HP は盤面と同じ `combatant_max_hp`。天候は無いので天候依存回復は
 /// `Weather::None`（既定の 1/2）。ねむるは `RestSleep` を 400+n でメモに残す。
 /// やどりぎのタネ・いたみわけ・ねがいごとは状態を増やさないので no-op のまま。
 
@@ -143,7 +143,7 @@ fn write_user_healing(
       mv,
       0,
       hps,
-      mon.pokemon.hp,
+      combatant_max_hp(mon),
       @model.Weather::None,
       sts,
       mon.ability,
@@ -159,7 +159,7 @@ fn write_user_healing(
       mv,
       0,
       hps,
-      mon.pokemon.hp,
+      combatant_max_hp(mon),
       state.weather,
       sts,
       mon.ability,

@@ -320,7 +320,7 @@ fn apply_board_residuals(
     let hps = [hp]
     let team = [mon]
     let megaed = [false]
-    let max_hp = mon.pokemon.hp
+    let max_hp = combatant_max_hp(mon)
     apply_sand_damage_active(0, hps, team, megaed, max_hp, state.weather)
     apply_dry_skin_weather_active(0, hps, team, megaed, max_hp, state.weather)
     board_ability_residual(hps, mon, max_hp, state.weather)

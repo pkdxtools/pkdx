@@ -26,7 +26,7 @@
 ///
 /// 終端はシングルの turn_limit 終端と同じ式。片方の 4 体が全員ひんしなら ±1。
 /// そうでなければ `(my_ratio - opp_ratio) / 2` を [-1, 1] に収める。分母は
-/// `pokemon.hp`。この経路は 1 ターンでその終端を返す。`eval_turn` の終端関数は
+/// `combatant_max_hp`。この経路は 1 ターンでその終端を返す。`eval_turn` の終端関数は
 /// ここへ HP 比を渡す。`double_rollout` は同じ解決のあと、その状態から
 /// ロールアウトした値を渡す。終端関数は HP を書き換えない。
 ///
@@ -413,7 +413,7 @@ fn side_ratio(hps : Array[Int], squad : Array[Combatant]) -> Double {
   }
   let mut total = 0.0
   for i in 0..<n {
-    let max_hp = squad[i].pokemon.hp
+    let max_hp = combatant_max_hp(squad[i])
     if max_hp > 0 {
       let cur = if hps[i] > 0 { hps[i] } else { 0 }
       total = total + cur.to_double() / max_hp.to_double()
@@ -816,7 +816,8 @@ fn double_actor_speed_at(c : Combatant, spe_rank : Int) -> Int {
 
 ///|
 fn double_actor_priority(c : Combatant, mv : @model.Move) -> Int {
-  effective_priority(c.ability, mv, c.pokemon.hp, c.pokemon.hp)
+  let max_hp = combatant_max_hp(c)
+  effective_priority(c.ability, mv, max_hp, max_hp)
 }
 
 ///|
@@ -1660,10 +1661,10 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
   let my_hp = Array::make(my.length(), 0)
   let opp_hp = Array::make(opp.length(), 0)
   for i in 0..<my.length() {
-    my_hp[i] = my[i].pokemon.hp
+    my_hp[i] = combatant_max_hp(my[i])
   }
   for i in 0..<opp.length() {
-    opp_hp[i] = opp[i].pokemon.hp
+    opp_hp[i] = combatant_max_hp(opp[i])
   }
   let (effect_live, fresh_live) = roster_effect_flags(my, opp)
   let v130 = roster_v130_flags(my, opp)

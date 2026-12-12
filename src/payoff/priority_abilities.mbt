@@ -15,8 +15,7 @@
 /// ヒーリングシフト (Triage) は `champout/rom-txt/*/tokusei.json` に名前が無く、
 /// `tokuseiinfo_syn.json` にも本文が無い。Showdown の heal フラグ +3 は入れない。
 ///
-/// 満タンは戦闘状態の HP がスロット初期値 `pokemon.hp` 以上であること。
-/// `effective_hp` (ダメ計の実数値) は初期 HP とスケールが違うので使わない。
+/// 満タンは戦闘状態の HP が最大 HP (`combatant_max_hp`。スロット初期値) 以上であること。
 /// `max_hp <= 0` は満タンにしない。
 ///
 /// 行動順・はやてがえし・サイコフィールドの既存ブロックは、この実効優先度を見る。
@@ -54,7 +53,7 @@ pub fn effective_priority(
 }
 
 ///|
-/// メガ後の実効特性と、状態 HP / `pokemon.hp` で実効優先度を決める。
+/// メガ後の実効特性と、状態 HP / `combatant_max_hp` で実効優先度を決める。
 pub fn combatant_move_priority(
   c : Combatant,
   mv : @model.Move,
@@ -62,7 +61,7 @@ pub fn combatant_move_priority(
   is_mega : Bool,
 ) -> Int {
   let eff = effective_combatant(c, is_mega)
-  effective_priority(eff.ability, mv, hp, eff.pokemon.hp)
+  effective_priority(eff.ability, mv, hp, combatant_max_hp(eff))
 }
 
 ///|

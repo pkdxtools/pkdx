@@ -757,7 +757,7 @@ fn mc_apply_confusion_self_hit(
   }
   let consumed = slot < item_consumed.length() && item_consumed[slot]
   let item = if consumed { "" } else { user.item }
-  let max_hp = user.pokemon.hp
+  let max_hp = combatant_max_hp(user)
   if item == "きあいのタスキ" && pre == max_hp && post <= 0 {
     hps[slot] = 1
     if slot < item_consumed.length() {

@@ -2225,7 +2225,7 @@ test "transition_with_cache: switch-out then switch-back keeps seeded=false" {
 // 実装方針: LeechSeed と同じく defender 側を書き換えるため、`apply_healing`
 // は attacker 側バッファしか書けない設計の制約を回避し、`with_post_hit_effects`
 // 内に専用パスを追加する。my_hps_new / opp_hps_new と defender_team から
-// effective_hp を引いて defender_max を得る。
+// combatant_max_hp を引いて defender_max を得る。
 
 ///|
 /// Stage 10 用の PainSplit Move ヘルパー。power=0 / category=Status /
@@ -2242,7 +2242,7 @@ fn mk_painsplit_move() -> @model.Move {
 
 ///|
 /// Stage 10 用の Combatant ヘルパー。max_hp を actual_stats[0] で指定できる
-/// ようにする。pokemon の hp はダミー (effective_hp は actual_stats を優先)。
+/// ようにする。pokemon の hp はダミー (combatant_max_hp は actual_stats を優先)。
 fn mk_painsplit_combatant(max_hp? : Int = 100) -> Combatant {
   let p : @model.Pokemon = {
     global_no: "0001",
@@ -2562,7 +2562,7 @@ fn mk_wish_move() -> @model.Move {
 
 ///|
 /// Stage 11 用の Combatant ヘルパー。max_hp を actual_stats[0] で指定できる
-/// ようにする。pokemon の hp はダミー (effective_hp は actual_stats を優先)。
+/// ようにする。pokemon の hp はダミー (combatant_max_hp は actual_stats を優先)。
 fn mk_wish_combatant(max_hp? : Int = 100) -> Combatant {
   let p : @model.Pokemon = {
     global_no: "0001",

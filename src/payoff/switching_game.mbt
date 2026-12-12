@@ -505,7 +505,7 @@ fn hp_ratio(hps : Array[Int], team : Array[Combatant]) -> Double {
   }
   let mut total = 0.0
   for i in 0..<n {
-    let max_hp = team[i].pokemon.hp
+    let max_hp = combatant_max_hp(team[i])
     if max_hp > 0 {
       let cur = if hps[i] > 0 { hps[i] } else { 0 }
       total += cur.to_double() / max_hp.to_double()
@@ -598,9 +598,13 @@ fn effective_combatant(
       // mega 後は base が変化するため、pre-mega `actual_stats` はそのまま
       // 使えない。`stat_points` + `nature` が残っていれば post-mega base から
       // 実数値を再計算する。残っていないときは engine 既定投資に落とす。
-      let post_mega_actual_stats = recompute_actual_stats_for_mega(
-        effective_pokemon, c,
-      )
+      // HP は `recompute_actual_stats_for_mega` / `mega_hp_only_stats` が
+      // pre-mega の `combatant_max_hp` に固定する。
+      let post_mega_actual_stats = match
+        recompute_actual_stats_for_mega(effective_pokemon, c) {
+        Some(arr) => Some(arr)
+        None => mega_hp_only_stats(c)
+      }
       {
         pokemon: effective_pokemon,
         moves: c.moves,
@@ -636,13 +640,13 @@ fn effective_combatant(
 ///|
 /// Recompute `actual_stats` for the post-mega Pokemon using the combatant's
 /// `stat_points` and `nature`. Returns `None` when either input is missing
-/// (the caller drops `actual_stats` so the engine falls back to its default
-/// investment for the post-mega form).
+/// (the caller keeps only the HP via `mega_hp_only_stats`, so the engine falls
+/// back to its default investment for the other post-mega stats).
 ///
-/// HP is not changed by mega evolution, so HP is taken from pre-mega
-/// `actual_stats` when available (preserves user spread even if `stat_points`
-/// HP differs from the "implied" recomputation). Other stats are always
-/// recomputed from the post-mega base to stay in sync with the post-mega form.
+/// HP is not changed by mega evolution, so HP is the pre-mega
+/// `combatant_max_hp` (pre-mega `actual_stats` H when present, otherwise the
+/// engine's defender default). Other stats are always recomputed from the
+/// post-mega base to stay in sync with the post-mega form.
 ///
 /// Standard format: `pre.ivs` が与えられていればユーザ指定の IV 配列を
 /// そのまま流し込み、欠損時のみ 31 揃い (完璧個体) を仮定する。0 Atk
@@ -688,18 +692,26 @@ fn recompute_actual_stats_for_mega(
     Spe,
   ]
   let out : Array[Int] = Array::make(6, 0)
-  // HP: mega は HP を変えないので、pre-mega の actual_stats[0] が与えられて
-  // いればそちらを優先する (stat_points と actual_stats が独立に書かれたときに
-  // actual_stats 側を尊重する方針)。無ければ stat_points から再計算する。
-  out[0] = match pre.actual_stats {
-    Some(a) if a.length() == 6 => a[0]
-    _ => model.calc_hp(bases[0], sp[0])
-  }
+  // HP: mega は HP を変えない。pre-mega のダメージ計算と HP プールが使う
+  // 最大 HP をそのまま引き継ぐ。
+  out[0] = combatant_max_hp(pre)
   for i in 1..<6 {
     let (num, den) = @model.nature_mult_int(nature, stat_indices[i])
     out[i] = model.calc_other(i, bases[i], sp[i], num, den)
   }
   Some(out)
+}
+
+///|
+/// `stat_points` か `nature` が無く再計算できないメガ後の `actual_stats`。
+/// pre-mega の `actual_stats` に H があれば H だけ残し、他は 0 (engine の
+/// override なし = 既定投資) にする。H が無ければ `None` (既定 HP は
+/// 種族値から同じ数になる)。
+fn mega_hp_only_stats(pre : Combatant) -> Array[Int]? {
+  match pre.actual_stats {
+    Some(a) if a.length() > 0 && a[0] > 0 => Some([a[0], 0, 0, 0, 0, 0])
+    _ => None
+  }
 }
 
 ///|
@@ -741,7 +753,7 @@ fn outcomes_from_calc_result(
   // 呼ばれる (build_input_with_ranks) ため r.variants の total_damages は素の
   // 全ヒット合算値であり、初段減算 + chip 付与は payoff 層の transform で行う。
   // r.defender_hp は engine が def_hp_override 込みで解いた防御側最大HP
-  // (= effective_hp と一致) なので chip の SSoT として使う。
+  // (= combatant_max_hp と一致) なので chip の SSoT として使う。
   let chip = r.defender_hp / 8
   for i = 0; i < r.variants.length(); i = i + 1 {
     let v = r.variants[i]
@@ -928,7 +940,7 @@ fn compute_damage_variants(
         // ばけのかわ intact な defender へ反射ダメージが返るケースも初撃扱いで
         // ブロックされ chip のみになる。reflect は outcomes_from_calc_result を
         // 通らず単一 outcome を直接返すので、ここで chip 化する。chip は
-        // effective_hp(defender)/8 (engine の def_hp_override と整合、= 変数
+        // combatant_max_hp(defender)/8 (engine の def_hp_override と整合、= 変数
         // 経路の r.defender_hp/8 と同値)。
         //
         // ただし反射ダメージが 0 (相手のタイプ無効 / 候補技なし / 期待値が 0 に
@@ -939,7 +951,7 @@ fn compute_damage_variants(
         // skip する。reflect の immune 早期 return は hits_count=1 を返すため、
         // ここで明示的に hits_count=0 へ畳まないと 0 ダメージでも剥がれてしまう。
         if def_disguise_intact {
-          let chip = effective_hp(defender) / 8
+          let chip = combatant_max_hp(defender) / 8
           return reflected.map(fn(o) {
             if o.mean_damage > 0 {
               { ..o, mean_damage: chip }
@@ -1256,12 +1268,12 @@ fn compute_p_slow(
   // speed if provided) at rank 0 since compute_damage_variants does not
   // currently propagate per-side speed ranks.
   let atk_spe = match attacker.actual_stats {
-    Some(stats) => stats[5]
-    None => attacker.pokemon.spe
+    Some(stats) if stats[5] > 0 => stats[5]
+    _ => attacker.pokemon.spe
   }
   let def_spe = match defender.actual_stats {
-    Some(stats) => stats[5]
-    None => defender.pokemon.spe
+    Some(stats) if stats[5] > 0 => stats[5]
+    _ => defender.pokemon.spe
   }
   if atk_spe < def_spe {
     1.0
@@ -1341,7 +1353,7 @@ fn apply_damage_variants_fanout(
   // fanout 側では chip を差し引いた「技が実際に HP へ与えたダメージ」で recoil /
   // drain を計算し、初撃なら剥がれフラグを立てる。`state` は攻撃解決前の状態なので
   // intact 判定に使える。chip は engine の def_hp_override と整合する
-  // effective_hp/8 (= transform 側 r.defender_hp/8 と同値)。
+  // combatant_max_hp/8 (= transform 側 r.defender_hp/8 と同値)。
   let atk_megaed_arr = if attacker_is_me {
     state.my_megaed
   } else {
@@ -1363,7 +1375,7 @@ fn apply_damage_variants_fanout(
   let disguise_chip = if def_disguise_intact &&
     target_slot >= 0 &&
     target_slot < defender_team.length() {
-    effective_hp(defender_team[target_slot]) / 8
+    combatant_max_hp(defender_team[target_slot]) / 8
   } else {
     0
   }
@@ -1805,7 +1817,7 @@ fn with_post_hit_effects(
   // 整合: じばく + healing 等の組合せは現状ゲーム内で存在しないが、ある
   // 場合は self_ko 側 (= HP=0 への強制上書き) が後勝ち。recoil → heal →
   // self_ko の順は本段階以降の追加バリアントでも維持する。
-  let attacker_max = effective_hp(attacker_team[attacker_active])
+  let attacker_max = combatant_max_hp(attacker_team[attacker_active])
   // state.weather を渡して WeatherDependent (つきのひかり等) が動的に倍率を
   // 選択できるようにする。FixedFraction では参照されない。
   // Stage 7: attacker_status と attacker_ability を追加で渡す。Rest が
@@ -1894,7 +1906,7 @@ fn with_post_hit_effects(
     // にクランプする (asymmetric max への対応)。my_hps / opp_hps は本関数
     // 冒頭で copy-on-write 済みなので、ここで直接書き換えれば最終 state に
     // 反映される。defender_max は defender_team[defender_active] から
-    // effective_hp で取得し、attacker_max は外で計算済みの値を流用する。
+    // combatant_max_hp で取得し、attacker_max は外で計算済みの値を流用する。
     //
     // fainted defender (HP=0) への PainSplit は mainline では失敗扱いだが、
     // 本 PR では alive_actions が ひんし を action 候補から外すため通常の
@@ -1902,7 +1914,7 @@ fn with_post_hit_effects(
     // (= 失敗扱いではなく avg=attacker_cur/2 で素直に動く)。重複ガードは
     // 入れない (= alive_actions 側で担保)。
     Some(@model.PainSplit) => {
-      let defender_max = effective_hp(defender_team[defender_active])
+      let defender_max = combatant_max_hp(defender_team[defender_active])
       let attacker_cur = attacker_hps[attacker_active]
       let defender_cur = defender_hps[defender_active]
       let avg = (attacker_cur + defender_cur) / 2
@@ -2534,7 +2546,7 @@ fn with_absorb_effects(
     }
     let megaed = if holder_is_me { state.my_megaed } else { state.opp_megaed }
     let is_mega = defender_slot < megaed.length() && megaed[defender_slot]
-    let max_hp = effective_hp(
+    let max_hp = combatant_max_hp(
       effective_combatant(defender_team[defender_slot], is_mega),
     )
     holder_hps[defender_slot] = absorb_healed_hp(

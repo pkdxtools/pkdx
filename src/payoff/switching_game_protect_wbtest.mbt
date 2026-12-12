@@ -129,7 +129,7 @@ test "spiky shield chips a contact hit, not feint, not long reach, not magic gua
   let wall = pr_wall(spiky)
   let tack = pr_turn(pr_base(), wall, pr_hit(flch_tackle(), ""))[0].1
   @debug.assert_eq(tack.my_hps[0], 200)
-  let chip = spiky_chip("", effective_hp(pr_hit(flch_tackle(), "")[0]))
+  let chip = spiky_chip("", combatant_max_hp(pr_hit(flch_tackle(), "")[0]))
   @debug.assert_eq(tack.opp_hps[0], 200 - chip)
   let feint = pr_move("フェイント", @model.Physical, 30, 2)
   let broke = pr_turn(pr_base(), wall, pr_hit(feint, ""))[0].1
@@ -210,7 +210,7 @@ test "unseen fist and drill deal a quarter and still take spiky chip" {
   let quarter = @damage.round5(full_loss, 1024)
   @debug.assert_eq(200 - fist.my_hps[0], quarter)
   @debug.assert_eq(200 - drill.my_hps[0], quarter)
-  let chip = spiky_chip("", effective_hp(pr_hit(flch_tackle(), "")[0]))
+  let chip = spiky_chip("", combatant_max_hp(pr_hit(flch_tackle(), "")[0]))
   @debug.assert_eq(fist.opp_hps[0], 200 - chip)
   assert_true(quarter > 0 && quarter < full_loss)
 }
@@ -324,7 +324,7 @@ test "mc protect blocks before the damage roll and quarters contact" {
   )
   assert_true(immune)
   @debug.assert_eq(hp, 200)
-  let chip = spiky_chip("", effective_hp(hit))
+  let chip = spiky_chip("", combatant_max_hp(hit))
   @debug.assert_eq(hps[0], 200 - chip)
   let fist = pr_hit(flch_tackle(), "ふかしのこぶし")[0]
   let open = team_perform_attack(

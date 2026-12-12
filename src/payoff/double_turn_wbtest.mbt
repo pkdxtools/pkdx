@@ -10,7 +10,9 @@ fn dt_mon(
   spe : Int,
   mv : @model.Move,
 ) -> Combatant {
-  mk_combatant(mk_pokemon(name, type1, "", hp, atk, def_, spa, spd, spe), [mv])
+  with_pool_hp(
+    mk_combatant(mk_pokemon(name, type1, "", hp, atk, def_, spa, spd, spe), [mv]),
+  )
 }
 
 ///|

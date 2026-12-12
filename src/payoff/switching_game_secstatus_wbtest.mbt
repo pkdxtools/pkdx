@@ -624,7 +624,7 @@ test "ss disguise: a 100% paralysis hit (ほっぺすりすり) still paralyzes 
   )
   let tackle = ss_move("たいあたり", "ノーマル", @model.Physical, 40, 100, None)
   let my_team = [ss_cmb(ss_pokemon("pika", "でんき", "", 200, 120), [nuzzle], "")]
-  // actual_stats で HP を 200 に固定する (chip = 200 / 8 = 25 を effective_hp と engine の両方で一致させる)。
+  // actual_stats で HP を 200 に固定する (chip = 200 / 8 = 25 を combatant_max_hp と engine の両方で一致させる)。
   let mimikyu = { ..ss_cmb(ss_pokemon("mimikyu", "ゴースト", "フェアリー", 200, 60), [tackle], "ばけのかわ"), actual_stats: Some([200, 100, 100, 100, 100, 100]) }
   let outs = attempt_turn_with_cache(
     ss_state(200, 200, @model.None, @model.None),

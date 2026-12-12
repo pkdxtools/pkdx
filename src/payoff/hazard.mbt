@@ -37,7 +37,7 @@
 /// マジックミラー (`TOKUSEIINFO_SYN_156`) は上の 4 つの設置技だけ跳ね返す。
 /// かたやぶりは跳ね返さない。双方がミラーなら失敗。他の変化技は跳ね返さない。
 ///
-/// ダメージの分母は `pokemon.hp` (ソルバの HP プール。どくスリップと同じ)。
+/// ダメージの分母は `combatant_max_hp` (ソルバの HP プール。どくスリップと同じ)。
 /// 0 より大きい計算結果が床で 0 になるときは 1 (Showdown `damage` の下限)。
 /// 交代直後の順はステルスロック、まきびし、ねばねばネット、どくびし。
 /// ひんしになったら残りは撃たない。先発には掛けない。
@@ -121,13 +121,6 @@ fn state_any_hazard(state : SwitchingGameState) -> Bool {
 ///|
 fn side_has_hazard(stealth : Int, spikes : Int, toxic : Int, web : Int) -> Bool {
   stealth > 0 || spikes > 0 || toxic > 0 || web > 0
-}
-
-///|
-/// 分母はソルバの HP プール。`effective_hp` は actual_stats が無いと
-/// プールより大きくなる (status slip と同じ理由で使わない)。
-fn hazard_max_hp(c : Combatant) -> Int {
-  c.pokemon.hp
 }
 
 ///|
@@ -239,7 +232,7 @@ fn apply_entry_hazards(
   }
   let mega = slot < megaed.length() && megaed[slot]
   let eff = effective_combatant(team[slot], mega)
-  let max_hp = hazard_max_hp(eff)
+  let max_hp = combatant_max_hp(eff)
   let ability = eff.ability
   let t1 = eff.pokemon.type1
   let t2 = eff.pokemon.type2

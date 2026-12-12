@@ -43,9 +43,8 @@ fn dst_mon(
   mv : @model.Move,
   ability? : String = "",
 ) -> Combatant {
-  let base = mk_combatant(
-    mk_pokemon(name, type1, "", hp, atk, def_, spa, spd, spe),
-    [mv],
+  let base = with_pool_hp(
+    mk_combatant(mk_pokemon(name, type1, "", hp, atk, def_, spa, spd, spe), [mv]),
   )
   { ..base, ability }
 }

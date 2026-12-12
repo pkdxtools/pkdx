@@ -226,8 +226,9 @@ test "トレース: コピーした再生力は交代時に回復する" {
     [plain, plain, plain],
     new_damage_cache(),
   )
-  // 最大 HP 100 の 1/3。40 + 33 = 73。
-  @debug.assert_eq(outs[0].1.my_hps[0], 73)
+  // 種族値 100 の最大 HP は 175。その 1/3 で 40 + 58 = 98。
+  @debug.assert_eq(combatant_max_hp(regen), 175)
+  @debug.assert_eq(outs[0].1.my_hps[0], 98)
   @debug.assert_eq(outs[0].1.my_traced[0], "")
 }
 

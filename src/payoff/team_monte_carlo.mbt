@@ -458,7 +458,7 @@ fn greedy_team_action(
         def_protean_locked=opp_locked,
         def_disguise_intact=opp_def_intact,
         atk_hp=my_hps[s],
-        atk_max_hp=my_team[s].pokemon.hp,
+        atk_max_hp=combatant_max_hp(my_team[s]),
         atk_flash_fire=flash_fire_lit(my_flash_fire, s),
         def_reflect~,
         def_light~,
@@ -491,7 +491,7 @@ fn greedy_team_action(
         opp_active,
         opp_disguise_busted,
         my_hps[active],
-        my_team[active].pokemon.hp,
+        combatant_max_hp(my_team[active]),
         flash_fire_lit(my_flash_fire, active),
         two_turn_lock,
         def_reflect,
@@ -512,7 +512,7 @@ fn greedy_team_action(
         def_protean_locked=locked_of(opp_protean_locked, opp_active),
         def_disguise_intact=opp_def_intact,
         atk_hp=my_hps[active],
-        atk_max_hp=my_team[active].pokemon.hp,
+        atk_max_hp=combatant_max_hp(my_team[active]),
         atk_flash_fire=flash_fire_lit(my_flash_fire, active),
         only_move=two_turn_lock,
         def_reflect~,
@@ -580,7 +580,7 @@ fn greedy_team_action(
       return None
     }
     let opp_hp_denom = {
-      let h = opp_team[opp_active].pokemon.hp
+      let h = combatant_max_hp(opp_team[opp_active])
       if h > 0 {
         h.to_double()
       } else {
@@ -601,7 +601,7 @@ fn greedy_team_action(
         def_protean_locked=opp_locked,
         def_disguise_intact=opp_def_intact,
         atk_hp=my_hps[active],
-        atk_max_hp=my_team[active].pokemon.hp,
+        atk_max_hp=combatant_max_hp(my_team[active]),
         atk_flash_fire=flash_fire_lit(my_flash_fire, active),
         only_move=choice_lock,
         def_reflect~,
@@ -633,7 +633,7 @@ fn greedy_team_action(
           def_protean_locked=opp_locked,
           def_disguise_intact=opp_def_intact,
           atk_hp=my_hps[s],
-          atk_max_hp=my_team[s].pokemon.hp,
+          atk_max_hp=combatant_max_hp(my_team[s]),
           atk_flash_fire=flash_fire_lit(my_flash_fire, s),
           def_reflect~,
           def_light~,
@@ -663,7 +663,7 @@ fn greedy_team_action(
       opp_active,
       opp_disguise_busted,
       my_hps[active],
-      my_team[active].pokemon.hp,
+      combatant_max_hp(my_team[active]),
       flash_fire_lit(my_flash_fire, active),
       choice_lock,
       def_reflect,
@@ -736,7 +736,7 @@ fn greedy_team_action(
   }
   // Greedy: stay vs best-switch comparison, normalised by opp active max HP.
   let opp_hp_denom = {
-    let h = opp_team[opp_active].pokemon.hp
+    let h = combatant_max_hp(opp_team[opp_active])
     if h > 0 {
       h.to_double()
     } else {
@@ -756,7 +756,7 @@ fn greedy_team_action(
       def_protean_locked=opp_locked,
       def_disguise_intact=opp_def_intact,
       atk_hp=my_hps[active],
-      atk_max_hp=my_team[active].pokemon.hp,
+      atk_max_hp=combatant_max_hp(my_team[active]),
       atk_flash_fire=flash_fire_lit(my_flash_fire, active),
       def_reflect~,
       def_light~,
@@ -784,7 +784,7 @@ fn greedy_team_action(
         def_protean_locked=opp_locked,
         def_disguise_intact=opp_def_intact,
         atk_hp=my_hps[s],
-        atk_max_hp=my_team[s].pokemon.hp,
+        atk_max_hp=combatant_max_hp(my_team[s]),
         atk_flash_fire=flash_fire_lit(my_flash_fire, s),
         def_reflect~,
         def_light~,
@@ -814,7 +814,7 @@ fn greedy_team_action(
     opp_active,
     opp_disguise_busted,
     my_hps[active],
-    my_team[active].pokemon.hp,
+    combatant_max_hp(my_team[active]),
     flash_fire_lit(my_flash_fire, active),
     -1,
     def_reflect,
@@ -847,7 +847,7 @@ fn greedy_team_action(
       def_protean_locked=opp_locked,
       def_disguise_intact=opp_def_intact,
       atk_hp=my_hps[active],
-      atk_max_hp=my_team[active].pokemon.hp,
+      atk_max_hp=combatant_max_hp(my_team[active]),
       atk_flash_fire=flash_fire_lit(my_flash_fire, active),
       def_reflect~,
       def_light~,
@@ -963,7 +963,7 @@ fn team_apply_post_hit(
         defender_active < defender_flash_fire.length() {
         defender_flash_fire[defender_active] = true
       }
-      let max_hp = effective_hp(defender_team[defender_active])
+      let max_hp = combatant_max_hp(defender_team[defender_active])
       defender_hps[defender_active] = absorb_healed_hp(
         absorb_ability,
         defender_hps[defender_active],
@@ -1048,7 +1048,7 @@ fn team_apply_post_hit(
   // Stage 13: 回復技 (HealingEffect) を self_ko の **手前** で適用。じばく系 +
   // healing の組合せは現状ゲーム内には無いが、ある場合は self_ko 側 (HP=0 強制
   // 上書き) が後勝ち、という DP 側の順序契約を MC でも維持する。
-  let attacker_max = effective_hp(attacker_team[attacker_active])
+  let attacker_max = combatant_max_hp(attacker_team[attacker_active])
   let weather = weather_state[0]
   // Stage H (terrain × sleep): Rest がエレキ / ミストフィールド下で grounded
   // 使用者に失敗する DP 挙動を MC でも再現する。grounded は書き戻し後の
@@ -1101,7 +1101,7 @@ fn team_apply_post_hit(
     // PainSplit: 双方の HP を平均化し、各 max でクランプ。`apply_healing` は
     // attacker バッファしか書けないため LeechSeed と同様に専用パス。
     Some(@model.PainSplit) => {
-      let defender_max = effective_hp(defender_team[defender_active])
+      let defender_max = combatant_max_hp(defender_team[defender_active])
       let attacker_cur = attacker_hps[attacker_active]
       let defender_cur = defender_hps[defender_active]
       let avg = (attacker_cur + defender_cur) / 2
@@ -1199,7 +1199,7 @@ fn team_apply_post_hit(
 /// に渡す)。
 ///   - `wish_turns[0] > 0`: -= 1 (tick).
 ///   - tick 後 `wish_turns[0] == 0`: fire — `hps[active] > 0` なら
-///     `effective_hp(team[active]) / 2` ぶん回復 (max クランプ)。HP=0 受け手
+///     `combatant_max_hp(team[active]) / 2` ぶん回復 (max クランプ)。HP=0 受け手
 ///     には発動扱いだが HP は不変 (蘇生しない、本家挙動)。発動の有無に関わらず
 ///     `wish_turns[0] = -1` で idle 化、Wish 自体は消費される。
 ///   - `wish_turns[0] < 0` (idle, sentinel `-1`): no-op (fixpoint).
@@ -1222,7 +1222,7 @@ pub fn tick_and_fire_wish_inplace(
   }
   if wish_turns[0] == 0 {
     if active >= 0 && active < hps.length() && hps[active] > 0 {
-      let slot_max = effective_hp(team[active])
+      let slot_max = combatant_max_hp(team[active])
       add_hp_capped(hps, active, slot_max / 2, slot_max)
     }
     wish_turns[0] = -1
@@ -1562,7 +1562,7 @@ fn team_perform_attack(
     // 連続技は初段のみブロック → chip + (このロールの total − 初段) を通す。most-likely
     // variant を r.damages 由来と一致させて同一 rng index で初段を引く (単一ロール近似)。
     // hits が空 (per-hit 情報なし) なら全額ブロック扱い = 初段 = total → later 0。
-    let chip = effective_hp(defender) / 8
+    let chip = combatant_max_hp(defender) / 8
     let first_hit = match most_likely_variant(r) {
       Some(v) =>
         if v.hits.is_empty() {
@@ -2103,7 +2103,7 @@ fn mc_attack_negated(
       foe_mv,
       foe_ability=defender.ability,
       foe_hp=defender_hp,
-      foe_max_hp=defender.pokemon.hp,
+      foe_max_hp=combatant_max_hp(defender),
     ) {
     return true
   }
@@ -2113,7 +2113,7 @@ fn mc_attack_negated(
       defender,
       attacker_ability=attacker.ability,
       attacker_hp=attacker_hp,
-      attacker_max_hp=attacker.pokemon.hp,
+      attacker_max_hp=combatant_max_hp(attacker),
     ) {
     return true
   }
@@ -2161,7 +2161,7 @@ fn mc_status_fail_before_hit(
     foe_mv,
     foe_ability=defender.ability,
     foe_hp=defender_hp,
-    foe_max_hp=defender.pokemon.hp,
+    foe_max_hp=combatant_max_hp(defender),
   ) {
     return false
   }
@@ -2171,7 +2171,7 @@ fn mc_status_fail_before_hit(
     defender,
     attacker_ability=attacker.ability,
     attacker_hp~,
-    attacker_max_hp=attacker.pokemon.hp,
+    attacker_max_hp=combatant_max_hp(attacker),
   ) {
     return false
   }
@@ -2241,10 +2241,10 @@ pub fn team_rollout(
   let own_hps = Array::make(own.length(), 0)
   let opp_hps = Array::make(opp.length(), 0)
   for i in 0..<own.length() {
-    own_hps[i] = own[i].pokemon.hp
+    own_hps[i] = combatant_max_hp(own[i])
   }
   for i in 0..<opp.length() {
-    opp_hps[i] = opp[i].pokemon.hp
+    opp_hps[i] = combatant_max_hp(opp[i])
   }
   let own_ranks = [0, 0, 0, 0, 0]
   let opp_ranks = [0, 0, 0, 0, 0]
@@ -2591,7 +2591,7 @@ pub fn team_rollout(
                 Some(own[own_active].moves[mi]),
                 foe_ability=own[own_active].ability,
                 foe_hp=own_hps[own_active],
-                foe_max_hp=own[own_active].pokemon.hp,
+                foe_max_hp=combatant_max_hp(own[own_active]),
               ),
             ) ||
             (own_confusion > 0 && !own_start_recharging) ||
@@ -2629,7 +2629,7 @@ pub fn team_rollout(
                 Some(opp[opp_active].moves[mj]),
                 foe_ability=opp[opp_active].ability,
                 foe_hp=opp_hps[opp_active],
-                foe_max_hp=opp[opp_active].pokemon.hp,
+                foe_max_hp=combatant_max_hp(opp[opp_active]),
               ),
             ) ||
             (opp_confusion > 0 && !opp_start_recharging) ||
@@ -2818,7 +2818,7 @@ pub fn team_rollout(
               own[own_active].ability,
               own_hps,
               own_active,
-              own[own_active].pokemon.hp,
+              combatant_max_hp(own[own_active]),
             )
             own_status[own_active] = reset_toxic_counter_on_switch(
               own_status[own_active],
@@ -2855,7 +2855,7 @@ pub fn team_rollout(
               opp[opp_active].ability,
               opp_hps,
               opp_active,
-              opp[opp_active].pokemon.hp,
+              combatant_max_hp(opp[opp_active]),
             )
             opp_status[opp_active] = reset_toxic_counter_on_switch(
               opp_status[opp_active],
@@ -3059,7 +3059,7 @@ pub fn team_rollout(
               own[own_active].ability,
               mv_own,
               own_hps[own_active],
-              own[own_active].pokemon.hp,
+              combatant_max_hp(own[own_active]),
             ),
             eff_spe_own,
             opp[opp_active],
@@ -3067,7 +3067,7 @@ pub fn team_rollout(
               opp[opp_active].ability,
               mv_opp,
               opp_hps[opp_active],
-              opp[opp_active].pokemon.hp,
+              combatant_max_hp(opp[opp_active]),
             ),
             eff_spe_opp,
           )
@@ -4603,8 +4603,8 @@ pub fn team_rollout(
         // DP 側のヘルパー (`apply_sand_damage_active` / `eot_leftovers_heal` /
         // `eot_slip_active` / `add_hp_capped` / `sub_hp_floor0`) を直接呼び、
         // 二重実装の乖離リスクを排除する (= 単一ソース)。
-        let own_max = effective_hp(own[own_active])
-        let opp_max = effective_hp(opp[opp_active])
+        let own_max = combatant_max_hp(own[own_active])
+        let opp_max = combatant_max_hp(opp[opp_active])
 
         // === Step 4.1: 天候ダメ (Sand chip) ===
         apply_sand_damage_active(
@@ -4729,13 +4729,11 @@ pub fn team_rollout(
 
         // === Step 4.4: 状態異常 slip ===
         // DP 側 `eot_slip_active` を直接呼ぶ。分母も DP と同じ
-        // `status_slip_max_hp` (バトルの HP プール)。`own_max` / `opp_max`
-        // (`effective_hp`) を渡すとプールより大きい chip になり、瀕死の閾値で
-        // DP の平均ダメージと MC の 1 乱数が割れる。
+        // `combatant_max_hp` (バトルの HP プール)。
         let own_c = own[own_active]
         let (new_own_hp, new_own_st) = eot_slip_active(
           own_hps[own_active],
-          status_slip_max_hp(own_c),
+          combatant_max_hp(own_c),
           own_status[own_active],
           ability=own_c.ability,
           weather=weather_state[0],
@@ -4747,7 +4745,7 @@ pub fn team_rollout(
         let opp_c = opp[opp_active]
         let (new_opp_hp, new_opp_st) = eot_slip_active(
           opp_hps[opp_active],
-          status_slip_max_hp(opp_c),
+          combatant_max_hp(opp_c),
           opp_status[opp_active],
           ability=opp_c.ability,
           weather=weather_state[0],
@@ -4766,8 +4764,8 @@ pub fn team_rollout(
             opp_bind,
             own_hps[own_active],
             opp_hps[opp_active],
-            status_slip_max_hp(own_c),
-            status_slip_max_hp(opp_c),
+            combatant_max_hp(own_c),
+            combatant_max_hp(opp_c),
             own_c.ability,
             opp_c.ability,
             own_c.item,
@@ -4940,7 +4938,7 @@ fn all_ko(hps : Array[Int]) -> Bool {
 fn team_hp_ratio(team : Array[Combatant], hps : Array[Int]) -> Double {
   let mut total = 0.0
   for i in 0..<team.length() {
-    let max_hp = team[i].pokemon.hp
+    let max_hp = combatant_max_hp(team[i])
     if max_hp > 0 {
       let h = if hps[i] > 0 { hps[i] } else { 0 }
       total += h.to_double() / max_hp.to_double()

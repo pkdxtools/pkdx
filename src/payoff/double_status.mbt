@@ -385,14 +385,12 @@ fn apply_double_eot(
       continue
     }
     let mon = defender_of(state, slot, my, opp)
-    // たべのこしはシングルと同じく slip の前。分母は盤面の `pokemon.hp`
-    // （slip と同じプール）。シングルの EOT が渡す実数値最大 HP とは
-    // 盤面の単位が違うだけで、割合 max/16 は `eot_leftovers_heal` のまま。
-    let healed0 = eot_leftovers_heal(hp, mon.pokemon.hp, mon.item)
+    // たべのこしはシングルと同じく slip の前。分母はシングルと同じ `combatant_max_hp`。
+    let healed0 = eot_leftovers_heal(hp, combatant_max_hp(mon), mon.item)
     let healed = if board && state.field == @model.Field::Grassy {
       let hps = [healed0]
       apply_grassy_heal_active(
-        0, hps, [mon], [false], mon.pokemon.hp, state.field,
+        0, hps, [mon], [false], combatant_max_hp(mon), state.field,
       )
       hps[0]
     } else {
@@ -400,7 +398,7 @@ fn apply_double_eot(
     }
     let (next_hp, next_st) = eot_slip_active(
       healed,
-      status_slip_max_hp(mon),
+      combatant_max_hp(mon),
       status_at(state, slot),
       ability=mon.ability,
       weather=@model.Weather::None,

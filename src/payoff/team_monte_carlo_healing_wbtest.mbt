@@ -311,8 +311,8 @@ test "team_apply_post_hit + tick_and_fire_wish_inplace: Wish heals max/2 2 EOT l
   )
   @debug.assert_eq(attacker_wish_turns[0], 2)
 
-  // 1 体構成で Lv50 HP base=200 / EV252 / IV31 のとき effective_hp は確定だが
-  // 値そのものは `calc_stat` に依存するので、ここでは「helper 呼出し前後で
+  // 1 体構成で Lv50 HP base=200 / EV0 / IV31 のとき combatant_max_hp は確定だが
+  // 値そのものは `calc_def_stat` に依存するので、ここでは「helper 呼出し前後で
   // HP がきちんと加算される」点のみ検証する。低い HP からスタートして heal
   // をクランプに当てない (slot_max / 2 ≥ heal_amount でちょうど observe 可能)。
   let hp_before_wait = 1
@@ -334,7 +334,7 @@ test "team_apply_post_hit + tick_and_fire_wish_inplace: Wish heals max/2 2 EOT l
   )
   @debug.assert_eq(attacker_wish_turns[0], -1)
   // HP は確実に増えている (max/2 が 1 以上である限り、加算が観測される)。
-  // 具体値は effective_hp に依存するので strict eq ではなく増分 ≥ 1 で検証。
+  // 具体値は combatant_max_hp に依存するので strict eq ではなく増分 ≥ 1 で検証。
   assert_true(attacker_hps[0] > hp_before_wait)
 
   // 3 回目以降は idle (fixpoint): HP も wish_turns も不変。
@@ -356,22 +356,22 @@ test "team_apply_post_hit + tick_and_fire_wish_inplace: Wish heals max/2 2 EOT l
 /// EOT 経由で実際に発動していなければ、両者の最終 HP 比は同じになり test fail。
 ///
 /// **シナリオ設計**:
-///   - own = [Wisher (fragile HP=100), Receiver (bulky HP=300)]
+///   - own = [Wisher (fragile HP=100), Receiver (最大 HP 300、B は低い)]
 ///   - Wisher moveset = [ねがいごと only] (greedy fallback で Wish を打つ)
-///   - opp = [Hard hitter] (turn 1 で Wisher を KO する Atk を持つ)
+///   - opp = [Hard hitter] (turn 1 で Wisher を KO し、Receiver を 150 以上削る)
 ///   - turn 1: own[0] (Wisher) が Wish 使用 (wish_turns=2)、opp が Wisher を KO
 ///   - turn 1 EOT: wish_turns tick 2→1、Wisher は HP=0 (Wish 蘇生しない)
 ///   - turn 2 開始: greedy で own[0] KO → forced TmSwitch(1) (Receiver)。
 ///                  own_active=1 (slot-bound: wish_turns はサイドに残る)
 ///   - turn 2: Receiver は moves[0] = tackle で attack
 ///   - turn 2 EOT: wish_turns tick 1→0 → 発動 → own_active=1 (Receiver) 受け取り
-///                 → HP += Receiver_max / 2
-///   - turn 3+: Receiver は wish なし、turn_limit まで Tackle 合戦
+///                 → HP += Receiver_max / 2 (= 150。削られた分が 150 以上なので上限に当たらない)
+///   - turn_limit = 2 でここで終わる
 ///
 /// 期待される観測:
 ///   - Wish パス通った場合: turn 2 EOT で Receiver が +Receiver_max/2 を受け取る
 ///     ため turn_limit 終了時の own_ratio がコントロール (Wish 経路を通らない)
-///     より strict に高い
+///     より 150/300/2 高く、value は 0.125 高い
 ///   - Wish が MC で動いていない (旧バグ): own_ratio に差が出ず assert fail
 ///
 /// コントロールは「ねがいごと の代わりに healing=None の no-op Status 技」を
@@ -382,14 +382,13 @@ test "team_rollout: Wish on Wisher heals Receiver after forced switch (Issue #6)
   // 倒されるのが重要。
   // Receiver: 高耐久 + 低素早さ。turn_limit まで生存することで Wish の HP 回復を
   // 観測可能。
-  // Opp Hitter: 高耐久 + 中等火力。Wisher を 1 撃で倒す、Receiver には ~50/turn
-  // 与える程度の damage tempo。Receiver の tackle (低火力) では turn_limit 内で
-  // 倒しきれない。
+  // Opp Hitter: 高耐久 + 高火力。Wisher を 1 撃で倒し、Receiver を 1 撃で
+  // 150 以上 300 未満削る。回復が最大 HP の上限に当たらない大きさにする。
   let wisher_p = mk_pokemon(
     "Wisher", "ノーマル", "", 100, 50, 50, 50, 50, 250,
   )
   let receiver_p = mk_pokemon(
-    "Receiver", "ノーマル", "", 300, 50, 300, 50, 300, 50,
+    "Receiver", "ノーマル", "", 300, 50, 50, 50, 300, 50,
   )
   let opp_p = mk_pokemon(
     "Hitter", "ノーマル", "", 400, 150, 200, 150, 200, 100,
@@ -400,28 +399,27 @@ test "team_rollout: Wish on Wisher heals Receiver after forced switch (Issue #6)
   }
   let noop_move = mk_move("noop", "ノーマル", @model.Status, 0)
   let tackle = mk_move("たいあたり", "ノーマル", @model.Physical, 40)
+  let slam = mk_move("のしかかり", "ノーマル", @model.Physical, 100)
   // Wisher は Wish + tackle の moveset。greedy は damage move を優先するため
   // tackle が選ばれることが多い。それを避けるため、Wisher は Wish only にする
   // (greedy fallback で wish が必ず選択される)。
   let own_wish = [
-    mk_combatant(wisher_p, [wish_move]),
-    mk_combatant(receiver_p, [tackle]),
+    with_pool_hp(mk_combatant(wisher_p, [wish_move])),
+    with_pool_hp(mk_combatant(receiver_p, [tackle])),
   ]
   let own_noop = [
-    mk_combatant(wisher_p, [noop_move]),
-    mk_combatant(receiver_p, [tackle]),
+    with_pool_hp(mk_combatant(wisher_p, [noop_move])),
+    with_pool_hp(mk_combatant(receiver_p, [tackle])),
   ]
-  let opp = [mk_combatant(opp_p, [tackle])]
+  let opp = [with_pool_hp(mk_combatant(opp_p, [slam]))]
   // 同じ seed で 2 回 rollout し、Wish の有無による own_ratio の差を観測する。
-  // turn_limit はチューン: 短すぎると差が出ず、長すぎると両方 KO で v=-1 同点
-  // になる。Receiver 単体での opp の damage tempo + Wish の +150 HP 補填を
-  // 反映する境界に turn_limit を取る。
+  // turn 2 の EOT で Wish が発動した直後に終える。長いと両方 KO で v=-1 同点になる。
   let rng_a = seeded_rng(7777UL)
   let v_with_wish = team_rollout(
     own_wish,
     opp,
     rng_a,
-    turn_limit=8,
+    turn_limit=2,
     epsilon=0.0,
   )
   let rng_b = seeded_rng(7777UL)
@@ -429,14 +427,15 @@ test "team_rollout: Wish on Wisher heals Receiver after forced switch (Issue #6)
     own_noop,
     opp,
     rng_b,
-    turn_limit=8,
+    turn_limit=2,
     epsilon=0.0,
   )
   // Wish 経由で Receiver HP が回復するため、Wish ありの方が最終 value で
-  // strict に高い。差は max/2 = 150 HP 分相当 (Receiver の比率に直すと
-  // 150/300 = 0.5 増分)。実装誤差や rounding を考慮し margin 0.05 を確保。
+  // strict に高い。差は max/2 = 150 HP 分 (Receiver の比率で 0.5、2 体の平均で
+  // 0.25、value はその半分の 0.125)。
   // 旧 buggy 実装 (MC で Wish が動かない) では両者の差が ~0 になり assert fail。
   assert_true(v_with_wish > v_without_wish + 0.05)
+  assert_true((v_with_wish - v_without_wish - 0.125).abs() < 1.0e-9)
 }
 
 ///|

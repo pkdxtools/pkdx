@@ -157,8 +157,8 @@ fn payoff_scaled_move(
 ) -> @model.Move {
   let mut out = mv
   if hp_live != 0 {
-    let amax = atk.pokemon.hp
-    let dmax = def.pokemon.hp
+    let amax = combatant_max_hp(atk)
+    let dmax = combatant_max_hp(def)
     let ac = if atk_hp < 0 { amax } else { atk_hp }
     let dc = if def_hp < 0 { dmax } else { def_hp }
     out = move_with_hp_power(out, ac, amax, dc, dmax)

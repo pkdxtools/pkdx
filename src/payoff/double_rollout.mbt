@@ -246,7 +246,7 @@ fn slot_score(
     return 0.0
   }
   let def = defender_of(state, slot, my, opp)
-  let max_hp = def.pokemon.hp
+  let max_hp = combatant_max_hp(def)
   if max_hp <= 0 {
     return 0.0
   }

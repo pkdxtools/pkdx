@@ -103,14 +103,15 @@ pub fn turn_order_sign(
 }
 
 ///|
-/// Effective speed of a combatant given a Speed rank `s_rank ∈ [-6, +6]`
-/// (caller should already clamp to `[-2, +2]` for payoff-layer states).
-/// Matches the in-game stage multiplier for non-HP stats: positive stages
-/// scale by `(2 + s)/2`, negative by `2/(2 + |s|)`.
-pub fn effective_speed(base_spe : Int, s_rank : Int) -> Int {
+/// Speed after a Speed rank `s_rank ∈ [-6, +6]` (caller should already clamp
+/// to `[-2, +2]` for payoff-layer states). `spe` is the Lv50 speed
+/// (`combatant_speed`), not the base stat. Matches the in-game stage
+/// multiplier for non-HP stats: positive stages scale by `(2 + s)/2`,
+/// negative by `2/(2 + |s|)`.
+pub fn effective_speed(spe : Int, s_rank : Int) -> Int {
   if s_rank >= 0 {
-    base_spe * (2 + s_rank) / 2
+    spe * (2 + s_rank) / 2
   } else {
-    base_spe * 2 / (2 + -s_rank)
+    spe * 2 / (2 + -s_rank)
   }
 }

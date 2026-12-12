@@ -26,8 +26,8 @@ fn move_turn_sign(
 ) -> Int {
   let me_eff = effective_combatant(me, me_mega)
   let opp_eff = effective_combatant(opp, opp_mega)
-  let base_me = effective_speed(me_eff.pokemon.spe, me_ranks[4])
-  let base_opp = effective_speed(opp_eff.pokemon.spe, opp_ranks[4])
+  let base_me = effective_speed(combatant_speed(me_eff), me_ranks[4])
+  let base_opp = effective_speed(combatant_speed(opp_eff), opp_ranks[4])
   // ランク → スカーフ → まひ。スカーフ以外は base そのもの。
   let scarf_me = speed_after_choice_scarf(base_me, me_eff.item, me_item_consumed)
   let scarf_opp = speed_after_choice_scarf(

@@ -3025,11 +3025,11 @@ pub fn team_rollout(
           let mv_own = own[own_active].moves[mi_own]
           let mv_opp = opp[opp_active].moves[mi_opp]
           let staged_spe_own = effective_speed(
-            own[own_active].pokemon.spe,
+            combatant_speed(own[own_active]),
             own_ranks[4],
           )
           let staged_spe_opp = effective_speed(
-            opp[opp_active].pokemon.spe,
+            combatant_speed(opp[opp_active]),
             opp_ranks[4],
           )
           // ランク → スカーフ → まひ。スカーフ以外は staged そのもの。

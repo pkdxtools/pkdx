@@ -54,7 +54,10 @@ active 自身が HP=0 の場合は forced switch のみ。
 - **交代 vs 技**: 交代側 active 更新 / ランクリセット、技側は新しい active に damage (新しいランク=0 で計算)。技側の自己積み効果も適用
 - **技 vs 技**: 優先度→実効素早さ (`turn_order_sign`) で先攻決定して逐次解決
   - 優先度は `move.priority` を直接参照 (例: しんそく=+2, バレットパンチ=+1)
-  - 実効素早さは Spe ランク (`effective_speed(base, rank)`) を反映
+  - 実効素早さは Lv50 の素早さ (`combatant_speed`) に Spe ランク (`effective_speed(spe, rank)`)、未消費のこだわりスカーフ (1.5 倍)、まひ (1/2) の順に掛けた数。`spe` / `base_stats.s` は種族値で、そのままは比べない
+  - `combatant_speed`: `actual_stats` の S があればそれ。無ければ種族値に `stat_points` の S（無ければ 0）と `nature`（無ければ無補正）を入れて Lv50 の式で計算する（Standard の IV は `ivs`、無ければ 31）。どれも無ければ無振り・無補正で、Champions（SP0）も Standard（IV31・EV0）も種族値 + 20（ダメージ計算の防御側既定と同じ数）。種族値 0 以下は 0
+  - メガ後はメガの種族値の S に同じ振り。`stat_points` と `nature` があれば再計算する。どちらかが無く `actual_stats` の S があるときは、S から性格補正を外した数にメガの種族値との差を足して補正を掛け直す（振りは補正の前に種族値へ足されるので、性格が分かっていれば再計算と同じ数）。性格も無ければ S が無補正で届く範囲（無振り〜最大振り）なら無補正、上なら 1.1、下なら 0.9 とみなす。`actual_stats` の S も無ければメガの種族値から `combatant_speed` の既定で計算する
+  - 同じ素早さを MC (`turn_order_sign`)、ダブル (`double_actor_speed_at`)、ほろびのうたの終了順、トレースの登場順、カウンター系の後手確率 (`compute_p_slow`、ランク 0) が使う
   - 先攻 attack → defender HP 減算 → 先攻の積み技効果を反映 → KO 判定 → 後攻 alive なら attack / 積み効果
   - 先制 KO の場合、後攻の action は実行されない (リアル戦闘準拠)
   - 優先度・実効素早さが完全一致 (`turn_order_sign = 0`) のときは両者同時に damage を適用

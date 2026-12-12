@@ -702,11 +702,12 @@ test "effective_combatant: mega recomputes actual_stats from stat_points/nature"
 
 ///|
 /// `stat_points` / `nature` が片方でも欠けているときは post-mega 実数値を
-/// 再計算できないので A/B/C/D/S は 0 (= engine 既定投資へ) にフォールバックする。
+/// 再計算できないので A/B/C/D は 0 (= engine 既定投資へ) にフォールバックする。
 /// 再計算パスが silent に誤った値を返すより、engine 既定に戻すほうが
 /// 「データが欠けている」ことが payoff 上で分かりやすい。HP はメガで変わらない
-/// ので pre-mega の H を残す。
-test "effective_combatant: mega without stat_points keeps only the HP of actual_stats" {
+/// ので pre-mega の H を残す。S は行動順用に pre-mega の S をメガの種族値へ
+/// 移す (メガリザードンY は S 種族値 100 のまま、ひかえめは S 無補正で 149)。
+test "effective_combatant: mega without stat_points keeps the HP and Speed of actual_stats" {
   let src =
     #|{
     #|  "name": "リザードン",
@@ -727,7 +728,7 @@ test "effective_combatant: mega without stat_points keeps only the HP of actual_
   let pre = parse_single_combatant(src)
   let post = effective_combatant(pre, true)
   match post.actual_stats {
-    Some(arr) => @debug.assert_eq(arr, [153, 0, 0, 0, 0, 0])
+    Some(arr) => @debug.assert_eq(arr, [153, 0, 0, 0, 0, 149])
     None => fail("post-mega actual_stats must keep the pre-mega HP")
   }
   @debug.assert_eq(combatant_max_hp(post), combatant_max_hp(pre))

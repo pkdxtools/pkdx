@@ -4,9 +4,10 @@
 ///
 /// 解決順: 交代を先に行い、その後に技を優先度の高い順、同優先度は素早さの速い順。
 /// 優先度はターン開始時の `effective_priority`（いたずらごころ / はやてのつばさ）。
-/// 素早さは `effective_speed` に未消費のこだわりスカーフを掛け、まひならさらに
-/// 1/2 する。メガシンカは交代のあと、いかくとこの値を読む前に確定する
-/// （`double_mega.mbt`）。行動順はその時点の値でターン中固定する。
+/// 素早さは Lv50 の実数値 (`combatant_speed`) にランク (`effective_speed`)、
+/// 未消費のこだわりスカーフを掛け、まひならさらに 1/2 する。メガシンカは
+/// 交代のあと、いかくとこの値を読む前に確定する（`double_mega.mbt`）。
+/// 行動順はその時点の値でターン中固定する。
 /// 同優先度かつ同素早さは、シングルが 2 者の両順序を 0.5 ずつ平均するのと同じく、
 /// その同速グループの全順列を等確率で平均する。
 /// 値は状態ではなく終端値の平均。
@@ -446,6 +447,20 @@ fn double_terminal(
 }
 
 ///|
+fn int_row_key(row : Array[Int]?) -> String {
+  match row {
+    Some(arr) => {
+      let mut out = ""
+      for v in arr {
+        out = out + v.to_string() + "."
+      }
+      out
+    }
+    None => ""
+  }
+}
+
+///|
 fn mon_cache_key(c : Combatant, targets : Array[Int]) -> String {
   let sys = match c.stat_system {
     @model.Champions => "C"
@@ -455,14 +470,11 @@ fn mon_cache_key(c : Combatant, targets : Array[Int]) -> String {
     Some(n) => n.name_ja
     None => ""
   }
-  let mut stats = ""
-  match c.actual_stats {
-    Some(arr) =>
-      for i in 0..<arr.length() {
-        stats = stats + arr[i].to_string() + "."
-      }
-    None => ()
-  }
+  let stats = int_row_key(c.actual_stats) +
+    "/" +
+    int_row_key(c.stat_points) +
+    "/" +
+    int_row_key(c.ivs)
   let mut s = c.pokemon.name_ja +
     "," +
     c.pokemon.type1 +
@@ -810,7 +822,7 @@ fn squad_mon(
 
 ///|
 fn double_actor_speed_at(c : Combatant, spe_rank : Int) -> Int {
-  let staged = effective_speed(c.pokemon.spe, spe_rank)
+  let staged = effective_speed(combatant_speed(c), spe_rank)
   speed_after_choice_scarf(staged, c.item, false)
 }
 

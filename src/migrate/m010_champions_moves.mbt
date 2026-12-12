@@ -15,6 +15,19 @@ pub fn run_010(db : @db.Db, repo_root : String) -> Result[String, String] {
     Err(e) => return Err(e)
     Ok(v) => v
   }
+  match insert_champions_moves(db, entries) {
+    Err(e) => Err(e)
+    Ok(n) => Ok("Inserted " + n.to_string() + " move rows")
+  }
+}
+
+///|
+/// move / move_name を `entries` で入れ直す。`priority` が `""` の行は NULL にして、
+/// クエリが pokedex.db の move_meta に任せる。戻り値は入れた行数。
+pub fn insert_champions_moves(
+  db : @db.Db,
+  entries : Array[@champions_schema.MoveEntry],
+) -> Result[Int, String] {
   match @db.exec(db, "DELETE FROM move") {
     Err(e) => return Err(e)
     Ok(_) => ()
@@ -28,7 +41,7 @@ pub fn run_010(db : @db.Db, repo_root : String) -> Result[String, String] {
     match
       @db.exec_binds(
         db,
-        "INSERT INTO move (waza, type, category, pp, power, accuracy, direct, target) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO move (waza, type, category, pp, power, accuracy, direct, target, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           @db.BindText(e.waza),
           @db.BindText(e.type_),
@@ -38,6 +51,7 @@ pub fn run_010(db : @db.Db, repo_root : String) -> Result[String, String] {
           @db.BindText(e.accuracy),
           @db.BindText(e.direct),
           @db.BindText(e.target),
+          @db.text_or_null(e.priority),
         ],
       ) {
       Err(err) => return Err(err)
@@ -53,5 +67,5 @@ pub fn run_010(db : @db.Db, repo_root : String) -> Result[String, String] {
       Ok(_) => ()
     }
   }
-  Ok("Inserted " + entries.length().to_string() + " move rows")
+  Ok(entries.length())
 }

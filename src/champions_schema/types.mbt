@@ -48,7 +48,9 @@ pub extend PokemonEntry with Eq::{not_equal, equal}
 ///   0  単体 / 1-2  味方単体 / 4  自分以外全体 / 5  相手全体 / 6  味方全体
 ///   7  自分 / 8  全員 / 9  ランダム相手 / 10 フィールド全体
 ///   11 敵側設置 / 12 味方側設置 / 13 カウンター系 / 14 隣接味方
-/// `direct` / `target` ともに champout `masterdata/waza.json` の同名
+/// `priority` は優先度の整数文字列 (例: `"5"` / `"-7"`)。中間 JSON に無いときは
+/// `""` で、DB には NULL を入れて pokedex.db の move_meta に任せる。
+/// `direct` / `target` / `priority` は champout `masterdata/waza.json` の同名
 /// フィールドをそのまま転記する。
 pub(all) struct MoveEntry {
   waza : String
@@ -59,6 +61,7 @@ pub(all) struct MoveEntry {
   accuracy : String
   direct : String
   target : String
+  priority : String
 } derive(Debug, Eq)
 
 ///|

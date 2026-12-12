@@ -214,3 +214,32 @@ test "parse_item_entries minimal record" {
     }
   }
 }
+
+///|
+test "parse_move_entries reads priority and leaves it empty when absent" {
+  let raw =
+    #|[
+    #|  {"waza": "てだすけ", "type": "ノーマル", "category": "変化",
+    #|   "pp": "20", "power": "-", "accuracy": "-", "priority": "5"},
+    #|  {"waza": "トリックルーム", "type": "エスパー", "category": "変化",
+    #|   "pp": "5", "power": "-", "accuracy": "-", "priority": "-7"},
+    #|  {"waza": "でんこうせっか", "type": "ノーマル", "category": "物理",
+    #|   "pp": "30", "power": "40", "accuracy": "100"}
+    #|]
+  let json = @json.parse(raw) catch { e => fail(e.to_string()) }
+  match @champions_schema.parse_move_entries(json) {
+    Err(e) => fail(e)
+    Ok(entries) => {
+      assert_eq(entries[0].priority, "5")
+      assert_eq(entries[1].priority, "-7")
+      assert_eq(entries[2].priority, "")
+      match
+        @champions_schema.parse_move_entries(
+          @champions_schema.serialize_move_entries(entries),
+        ) {
+        Err(e) => fail(e)
+        Ok(again) => assert_eq(again, entries)
+      }
+    }
+  }
+}

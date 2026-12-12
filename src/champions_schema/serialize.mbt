@@ -41,6 +41,7 @@ fn move_to_json(e : MoveEntry) -> Json {
     "accuracy": Json(e.accuracy),
     "direct": Json(e.direct),
     "target": Json(e.target),
+    "priority": Json(e.priority),
   }
 }
 

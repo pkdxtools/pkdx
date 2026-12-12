@@ -124,7 +124,7 @@ value(state, ..., cache, stats):
 
 ### 技メタ (`priority` / `stat_effects`)
 
-技の `priority` と自己ランク補正 (`stat_effects`) は `@model.Move` 構造体に載っていて、`pkdx moves` / `pkdx damage` のクエリ時に `local_waza` と `pkdx_patch/002_move_meta` の `move_meta` テーブルを LEFT JOIN して自動的に populate される (未登録技はデフォルト `priority=0` / `stat_effects=[]`)。
+技の `priority` と自己ランク補正 (`stat_effects`) は `@model.Move` 構造体に載っていて、`pkdx moves` / `pkdx damage` のクエリ時に `local_waza` と `pkdx_patch/002_move_meta` の `move_meta` テーブルを LEFT JOIN して自動的に populate される (未登録技はデフォルト `priority=0` / `stat_effects=[]`)。`--version champions` の `priority` は champions.db の `move.priority`（champout `masterdata/waza.json` の `priority`、`pkdx db init` → m010）を使い、NULL の行と列の無い古い champions.db だけ `move_meta` に戻る。
 
 ```moonbit
 // @model.Move (抜粋)

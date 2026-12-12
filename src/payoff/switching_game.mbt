@@ -22,8 +22,9 @@
 ///|
 /// Immutable state of a `SwitchingGame`: which Pokemon is active on each
 /// side, HPs for all Pokemon, stat ranks of the current actives (clamped to
-/// `[-2, +2]` per the payoff-layer convention; まけんき / かちき holders use
-/// `[-6, +6]`, see `clamp_rank_for`; reset on switch), and turn
+/// `[-2, +2]` per the payoff-layer convention; holders listed in
+/// `ability_tracks_full_stages` use `[-6, +6]`, see `clamp_rank_for`; reset on
+/// switch), and turn
 /// counter. Used as a `HashMap` key for the memoized `value` recursion.
 ///
 /// `my_ranks` / `opp_ranks` have length 5: `[A, B, C, D, S]` (see

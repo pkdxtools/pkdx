@@ -3894,10 +3894,9 @@ fn clear_consumed_recharge(
 const VALUE_SADDLE_TOL : Double = 1.0e-10
 
 ///|
-/// Tolerance for the β-cutoff in `value`: when the running pure-maximin lower
-/// bound strictly exceeds `beta`, the remaining rows can be skipped because
-/// the caller only cares about values ≤ β. The ε margin prevents premature
-/// cutoff from floating-point noise when the bound exactly equals β.
+/// Tolerance for the β- and α-cutoffs in `value`: the β-cutoff fires when the
+/// running pure-maximin lower bound reaches `beta - ε`, and the α-cutoff when
+/// the pure-minimax upper bound falls to `alpha + ε`.
 const VALUE_PRUNE_EPS : Double = 1.0e-12
 
 ///|
@@ -3974,18 +3973,23 @@ fn dp_profile_add(counter : Ref[Int]) -> Unit {
 /// ## αβ-pruning semantics
 ///
 /// `alpha` / `beta` bracket the range of values the caller cares about:
-/// `alpha ≤ v ≤ beta`. If the caller determines (via pure-strategy pre-probes
-/// from its own partially-filled matrix) that values outside `[alpha, beta]`
-/// are acceptable as bounded substitutes, `value` may short-circuit and return
-/// an upper bound ≥ β instead of the exact Nash value. The recursion in this
-/// implementation is **conservative**: it only prunes at the current node and
-/// always calls children with the full range `(-1.0, +1.0)`, so children
-/// return exact values and the top-level result is bit-exact against the
-/// unpruned reference implementation.
+/// `alpha ≤ v ≤ beta`. Both bounds are used, and in either cutoff `value`
+/// returns a bound instead of the exact Nash value and does not cache it:
 ///
-/// The `alpha` parameter is accepted for forward compatibility with a
-/// symmetric α-cutoff (which would require iterating columns before rows); it
-/// is currently unused.
+/// - β-cutoff: while filling rows, `value` keeps the pure-maximin lower bound
+///   `lower = max_i min_j A[i][j]` (Nash ≥ `lower`). Once
+///   `lower ≥ beta - VALUE_PRUNE_EPS`, it skips the remaining rows and returns
+///   `lower`, a lower bound on the Nash value.
+/// - α-cutoff: after all rows are filled, it computes the pure-minimax upper
+///   bound `upper = min_j max_i A[i][j]` (Nash ≤ `upper`). If
+///   `upper ≤ alpha + VALUE_PRUNE_EPS`, it skips the LP and returns `upper`,
+///   an upper bound on the Nash value.
+///
+/// The recursion is **conservative**: it only prunes at the current node and
+/// always calls children with the full range `(-1.0, +1.0)`. Payoffs lie in
+/// `[-1, +1]`, so with that range a cutoff fires only when the bound is
+/// within `VALUE_PRUNE_EPS` of ±1, and the returned bound is within that
+/// margin of the exact value.
 pub fn value(
   state : SwitchingGameState,
   my_team : Array[Combatant],

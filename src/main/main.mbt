@@ -1409,12 +1409,12 @@ fn cmd_damage() -> @admiral.CommandDef {
       ),
       @admiral.string(
         "atk-item",
-        description="Attacker held item (ja)",
+        description="Attacker held item (ja). Champions rejects names missing from champions.db items",
         default=Some(""),
       ),
       @admiral.string(
         "def-item",
-        description="Defender held item (ja)",
+        description="Defender held item (ja). Champions rejects names missing from champions.db items",
         default=Some(""),
       ),
       @admiral.string(

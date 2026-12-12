@@ -154,3 +154,75 @@ fn parse_int_or_zero(s : String) -> Int {
     0
   }
 }
+
+///|
+/// `flag` に渡した持ち物名が champions.db の `items` にあるか確かめる。空は持ち物なし
+/// として通す。無いときは候補と一覧の引き方を書いたエラー文を返す。候補は部分一致、
+/// それが無ければ先頭 2 文字が同じ名前で、最大 10 件。
+pub fn check_champions_item(
+  db : Db,
+  flag : String,
+  name : String,
+  champions_path : String,
+) -> Result[Unit, String] {
+  if name.length() == 0 {
+    return Ok(())
+  }
+  let rows = match query_binds(db, "SELECT name_ja FROM items ORDER BY rowid", []) {
+    Ok(rs) => rs
+    Err(e) => return Err(flag + ": champions.db の items を読めません: " + e)
+  }
+  let names : Array[String] = []
+  for r in rows {
+    let s = opt_string(r, 0)
+    if s.length() > 0 {
+      names.push(s)
+    }
+  }
+  if names.contains(name) {
+    return Ok(())
+  }
+  let candidates = item_candidates(names, name)
+  let mut msg = flag + " の持ち物 \"" + name + "\" は champions.db の items にありません。"
+  if candidates.length() > 0 {
+    msg = msg + "候補: " + candidates.join(" / ") + "。"
+  }
+  Err(
+    msg +
+    "使える名前は sqlite3 \"" +
+    champions_path +
+    "\" \"SELECT name_ja FROM items\" で一覧できます。",
+  )
+}
+
+///|
+fn item_candidates(names : Array[String], name : String) -> Array[String] {
+  let limit = 10
+  let out : Array[String] = []
+  for n in names {
+    if out.length() < limit && (n.contains(name) || name.contains(n)) {
+      out.push(n)
+    }
+  }
+  if out.length() > 0 {
+    return out
+  }
+  let mut prefix = ""
+  let mut taken = 0
+  for c in name {
+    if taken == 2 {
+      break
+    }
+    prefix = prefix + c.to_string()
+    taken = taken + 1
+  }
+  if taken < 2 {
+    return out
+  }
+  for n in names {
+    if out.length() < limit && n.has_prefix(prefix) {
+      out.push(n)
+    }
+  }
+  out
+}

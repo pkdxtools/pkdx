@@ -153,6 +153,8 @@ $PKDX damage "<攻撃側名>" "<防御側名>" "<技名>" \
 
 「なし」が選択された修飾子はオプションを省略する。
 
+`--version champions` では `--atk-item` / `--def-item` / `--incoming-atk-item` の名前を champions.db の `items` と照合し、無い名前はエラーになる（候補と一覧の引き方を表示する）。空のままなら持ち物なし。
+
 ### rev2 オプションの意味
 
 | フラグ | 意味 | 受け入れる値 (ja / en 両対応) | 用途 |

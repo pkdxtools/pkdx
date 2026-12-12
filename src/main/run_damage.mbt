@@ -44,6 +44,43 @@ struct DamageRev2Opts {
 }
 
 ///|
+/// Champions の持ち物フラグを champions.db の items で確かめる。最初に見つかった
+/// 無い名前のエラー文を返す。他の version と、全部空のときは DB を開かない。
+fn check_champions_items(
+  game : GameContext,
+  atk_item : String,
+  def_item : String,
+  incoming_atk_item : String,
+) -> String? {
+  match game.version {
+    @model.Other(_) => return None
+    @model.Champions => ()
+  }
+  let flags = [
+    ("--atk-item", atk_item),
+    ("--def-item", def_item),
+    ("--incoming-atk-item", incoming_atk_item),
+  ]
+  if flags.iter().all(fn(pair) { pair.1.length() == 0 }) {
+    return None
+  }
+  let champions_path = match resolve_db_path() {
+    Ok(p) => resolve_champions_db_path_from(p)
+    Err(_) => "champions.db"
+  }
+  with_db(version=game.version, fn(db) {
+    for pair in flags {
+      let (flag, name) = pair
+      match @db.check_champions_item(db, flag, name, champions_path) {
+        Err(e) => return Some(e)
+        Ok(_) => ()
+      }
+    }
+    None
+  })
+}
+
+///|
 fn run_damage(
   attacker_name : String,
   defender_name : String,
@@ -186,6 +223,14 @@ fn run_damage(
   let (incoming_atk_hp_num, incoming_atk_hp_den) = @cli.parse_hp_ratio(
     incoming_atk_hp_str,
   )
+  // キャッシュは持ち物名をキーに入れるだけなので、引く前に名前を確かめる。
+  match check_champions_items(game, atk_item, def_item, incoming_atk_item) {
+    Some(e) => {
+      println("Error: " + e)
+      return
+    }
+    None => ()
+  }
   // Cache path: only active for JSON output because the cached value is
   // JSON-shaped and table rendering depends on the original DamageCalcInput.
   // `--attach-team` もバイパス — attach 処理は DamageCalcInput / Result が

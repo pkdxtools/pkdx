@@ -419,3 +419,29 @@ test "map_item_entries resolves id to name_ja" {
     }
   }
 }
+
+///|
+test "map_move_entries copies priority from waza.json" {
+  let raw =
+    #|[
+    #|  {"id": "1", "type": "0", "category": "0", "target": "0",
+    #|   "power": "40", "accuracy": "100", "pp": "20", "direct": "1",
+    #|   "priority": "5", "available": "1", "ms_lbl": "WAZANAME_001"},
+    #|  {"id": "14", "type": "0", "category": "2", "target": "7",
+    #|   "power": "0", "accuracy": "0", "pp": "20", "direct": "0",
+    #|   "priority": "-7", "available": "1", "ms_lbl": "WAZANAME_014"},
+    #|  {"id": "34", "type": "0", "category": "0", "target": "0",
+    #|   "power": "85", "accuracy": "100", "pp": "15", "direct": "1",
+    #|   "available": "1", "ms_lbl": "WAZANAME_034"}
+    #|]
+  let json = @json.parse(raw) catch { e => fail(e.to_string()) }
+  match @champout_adapter.map_move_entries(fake_bundle(), json) {
+    Err(e) => fail(e)
+    Ok(entries) => {
+      assert_eq(entries.length(), 3)
+      assert_eq(entries[0].priority, "5")
+      assert_eq(entries[1].priority, "-7")
+      assert_eq(entries[2].priority, "0")
+    }
+  }
+}

@@ -53,8 +53,9 @@ pub fn champions_ddl() -> Array[String] {
     "PRIMARY KEY (id, language, name)" +
     ")",
     "CREATE INDEX IF NOT EXISTS idx_pokemon_name_name ON pokemon_name(name)",
-    // direct / target は champout 由来。direct=1 が接触、target は range
-    // enum (詳細は champions_schema/types.mbt の MoveEntry コメント参照)。
+    // direct / target / priority は champout 由来。direct=1 が接触、target は
+    // range enum (詳細は champions_schema/types.mbt の MoveEntry コメント参照)。
+    // priority が NULL の行はクエリが pokedex.db の move_meta に任せる。
     "CREATE TABLE IF NOT EXISTS move (" +
     "waza TEXT PRIMARY KEY, " +
     "type TEXT NOT NULL, " +
@@ -63,7 +64,8 @@ pub fn champions_ddl() -> Array[String] {
     "power TEXT NOT NULL, " +
     "accuracy TEXT NOT NULL, " +
     "direct INTEGER NOT NULL DEFAULT 0, " +
-    "target INTEGER NOT NULL DEFAULT 0" +
+    "target INTEGER NOT NULL DEFAULT 0, " +
+    "priority INTEGER" +
     ")",
     "CREATE TABLE IF NOT EXISTS move_name (" +
     "waza TEXT NOT NULL, " +

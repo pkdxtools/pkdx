@@ -251,3 +251,40 @@ test "champout 55b49cd maps move stats, items, pokemon, and learnsets" {
     Some(m) => assert_true(v130_learns(learnset, m.id, "はねやすめ"))
   }
 }
+
+///|
+test "champout waza.json priority reaches the move entries" {
+  let dir = match v130_champout_dir() {
+    Some(d) => d
+    None => return
+  }
+  let bundle = match @champout_adapter.load_label_bundle(dir) {
+    Ok(b) => b
+    Err(e) => fail(e)
+  }
+  let waza = match v130_json(dir + "/masterdata/waza.json") {
+    Ok(j) => j
+    Err(e) => fail(e)
+  }
+  let moves = match @champout_adapter.map_move_entries(bundle, waza) {
+    Ok(xs) => xs
+    Err(e) => fail(e)
+  }
+  let expected = [
+    ("でんこうせっか", "1"),
+    ("しんそく", "2"),
+    ("まもる", "4"),
+    ("ねこだまし", "3"),
+    ("このゆびとまれ", "2"),
+    ("てだすけ", "5"),
+    ("トリックルーム", "-7"),
+    ("はたく", "0"),
+  ]
+  for pair in expected {
+    let (name, priority) = pair
+    match v130_move(moves, name) {
+      Some(m) => assert_eq((name, m.priority), (name, priority))
+      None => fail("missing move " + name)
+    }
+  }
+}

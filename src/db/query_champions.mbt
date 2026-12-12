@@ -123,6 +123,22 @@ fn query_champions_forms(
 }
 
 ///|
+/// 技の優先度の SELECT 式。champions.db の `move.priority` (champout waza.json
+/// 由来) を優先し、NULL の行と列の無い古い champions.db は move_meta に任せる。
+fn champions_priority_expr(db : Db) -> String {
+  let rows = match query(db, "PRAGMA main.table_info(move)", []) {
+    Ok(r) => r
+    Err(_) => []
+  }
+  for row in rows {
+    if row.length() > 1 && row[1] == "priority" {
+      return "COALESCE(m.priority, mm.priority, 0)"
+    }
+  }
+  "COALESCE(mm.priority, 0)"
+}
+
+///|
 /// Champions レギュレーションでの技プールを `pokemon.id` (例: "0959000")
 /// 経由で引く。move_meta は pokedex.db 側のテーブルで、本関数は
 /// `attach_pokedex` 済みの connection を期待する (= `pokedex.move_meta`
@@ -152,7 +168,9 @@ pub fn query_champions_moves(
   }
   let sql = "SELECT DISTINCT m.waza, m.type, m.category,\n" +
     "       m.power, m.accuracy, m.pp, l.conditions AS learn_method,\n" +
-    "       COALESCE(mm.priority, 0) AS priority,\n" +
+    "       " +
+    champions_priority_expr(db) +
+    " AS priority,\n" +
     "       COALESCE(mm.stat_effects_json, '[]') AS stat_effects_json,\n" +
     "       COALESCE(mm.ailment_ja, '') AS ailment_ja,\n" +
     "       COALESCE(mm.ailment_chance, 100) AS ailment_chance,\n" +
@@ -323,7 +341,9 @@ pub fn query_champions_move(
   let has_heal = heal_cols != ""
   let has_field = field_cols != ""
   let sql = "SELECT m.waza, m.type, m.category, m.power, m.accuracy, m.pp,\n" +
-    "       COALESCE(mm.priority, 0) AS priority,\n" +
+    "       " +
+    champions_priority_expr(db) +
+    " AS priority,\n" +
     "       COALESCE(mm.stat_effects_json, '[]') AS stat_effects_json,\n" +
     "       COALESCE(mm.ailment_ja, '') AS ailment_ja,\n" +
     "       COALESCE(mm.ailment_chance, 100) AS ailment_chance,\n" +

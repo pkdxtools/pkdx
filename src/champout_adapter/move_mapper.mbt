@@ -9,6 +9,7 @@
 ///   - `power`     : 数値文字列 (`"40"` 等)、変化技は `"0"` などゲーム内仕様による
 ///   - `accuracy`  : 数値文字列、必中は `"0"` または `"100"` (champout 仕様)
 ///   - `pp`        : 数値文字列
+///   - `priority`  : 優先度の整数文字列 (`"5"` / `"-7"` 等)
 ///   - `available` : "1" のみ採用 (Champions ゲーム内で使用可能な技)
 ///
 /// 出力時の正規化:
@@ -80,7 +81,21 @@ pub fn map_move_entries(
       Some(String(s)) => s
       _ => "0"
     }
-    out.push({ waza, type_, category, pp, power, accuracy, direct, target })
+    let priority = match m.get("priority") {
+      Some(String(s)) => s
+      _ => "0"
+    }
+    out.push({
+      waza,
+      type_,
+      category,
+      pp,
+      power,
+      accuracy,
+      direct,
+      target,
+      priority,
+    })
   }
   Ok(out)
 }

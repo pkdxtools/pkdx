@@ -1,17 +1,17 @@
 ///|
-test "available_regulations: contains M-C" {
+test "available_regulations: contains M-D" {
   let regs = @db.available_regulations()
-  assert_true(regs.contains("M-C"))
+  assert_true(regs.contains("M-D"))
 }
 
 ///|
-test "canonicalize_regulation: accepts lowercase 'm-c'" {
-  assert_true(@db.canonicalize_regulation("m-c") == Some("M-C"))
+test "canonicalize_regulation: accepts lowercase 'm-d'" {
+  assert_true(@db.canonicalize_regulation("m-d") == Some("M-D"))
 }
 
 ///|
-test "canonicalize_regulation: accepts canonical 'M-C'" {
-  assert_true(@db.canonicalize_regulation("M-C") == Some("M-C"))
+test "canonicalize_regulation: accepts canonical 'M-D'" {
+  assert_true(@db.canonicalize_regulation("M-D") == Some("M-D"))
 }
 
 ///|
@@ -32,7 +32,14 @@ test "canonicalize_regulation: rejects retired M-B" {
 }
 
 ///|
+test "canonicalize_regulation: rejects retired M-C" {
+  // M-C は M-D 移行に伴い退役。`pkdx regulation set M-C` は弾く。
+  assert_true(@db.canonicalize_regulation("M-C") == None)
+  assert_true(@db.canonicalize_regulation("m-c") == None)
+}
+
+///|
 test "default_regulation: is the first available regulation" {
-  assert_true(@db.default_regulation() == "M-C")
+  assert_true(@db.default_regulation() == "M-D")
   assert_true(@db.default_regulation() == @db.available_regulations()[0])
 }

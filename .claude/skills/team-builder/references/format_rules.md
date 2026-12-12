@@ -54,16 +54,16 @@
 | プリセット名 | 有効メカニクス | レギュレーション | 備考 |
 |-------------|---------------|-----------------|------|
 | SV ランクマ | terastal | — | 現行レギュレーション |
-| Pokemon Champions | terastal, mega | M-C | `--version champions --regulation M-C` |
+| Pokemon Champions | terastal, mega | M-D | `--version champions --regulation M-D` |
 | SWSH | gigantamax | — | 過去世代 |
 | SM/USUM | zmove, mega | — | 過去世代 |
 | バニラ | なし | — | メカニクスなし |
 
 ### Pokemon Champions 固有ルール
 
-- **レギュレーション制**: シーズンごとに使用可能ポケモンが変わる。現在は M-C（M-B の後継、M-B ⊆ M-C の純加算）
-- **M-C**: champions.db 収録の全エントリが使用可能（254 種・メガシンカ 88 形態を含む計 428 エントリ。champout `55b49cd` / masterdata v1.3.0 で 396 から +32、削除なし）。正確なプールは DB が SSoT — `pkdx query "<名前>" --version champions` で在不在を確認する
-- **CLI**: `--version champions` で Champions 版データを使用。`--regulation M-C` を指定（`pkdx query --version champions` は champions.db に制限され、フォーマット外のポケモンは "not found" を返す）
+- **レギュレーション制**: シーズンごとに使用可能ポケモンが変わる。現在は M-D（M-C の後継、M-C ⊆ M-D の純加算。期間は 2026-12-02 〜 2027-03-03）
+- **M-D**: champions.db 収録の全エントリが使用可能（254 種・メガシンカ 88 形態を含む計 428 エントリ。champout `55b49cd` / masterdata v1.3.0 で M-C の 396 から +32、削除なし。M-D で新しくメガシンカできるメガラティアス・メガラティオス・メガヒードラン・メガシャリタツと、特性きずなへんげのゲッコウガを含む）。正確なプールは DB が SSoT — `pkdx query "<名前>" --version champions` で在不在を確認する
+- **CLI**: `--version champions` で Champions 版データを使用。`--regulation M-D` を指定（`pkdx query --version champions` は champions.db に制限され、フォーマット外のポケモンは "not found" を返す）
 - **技・種族値**: Champions 独自の技性能・習得リストを使用（既存作品と異なる場合がある）
 - **メガシンカ**: Champions 新規メガを含む。チーム内1体のみ
 
@@ -91,6 +91,6 @@ CLI で `--version champions` 指定時、`--ev` オプションは SP として
 - 伝説: ミュウツー, ルギア, ホウオウ, etc.
 - 幻: ミュウ, セレビィ, etc.
 
-### Champions M-C
-- M-C リスト外のポケモンは使用不可（`pkdx query "<名前>" --version champions` が "not found" を返すかで確認可能）
-- ミュウツーなどの箱伝説と幻は M-C リストに含まれない。レジ系・ラティアス・ラティオス・ヒードラン・レジギガスなどは v1.3.0 で追加された。在不在は DB が SSoT
+### Champions M-D
+- M-D リスト外のポケモンは使用不可（`pkdx query "<名前>" --version champions` が "not found" を返すかで確認可能）
+- ミュウツーなどの箱伝説と幻は M-D リストに含まれない。レジ系・ラティアス・ラティオス・ヒードラン・レジギガスなどは v1.3.0 で追加された。在不在は DB が SSoT

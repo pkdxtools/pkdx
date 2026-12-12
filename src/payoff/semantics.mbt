@@ -148,6 +148,7 @@ pub suberror PayoffError {
   // and failure mode so CLI users do not see a misleading "empty
   // combatants" message for a transport-layer error.
   ShardError(String)
+  ScreeningNashError(String)
 } derive(Debug)
 
 ///|

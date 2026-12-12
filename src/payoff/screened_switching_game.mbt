@@ -33,6 +33,7 @@ pub fn team_payoff_matrix_screened(
   dp_log_every? : Int = 0,
   my_fresh? : Bool? = None,
   opp_fresh? : Bool? = None,
+  nash_config? : NashSolverConfig = NashSolverConfig::default(),
 ) -> (@nash.FiniteMatrix, Array[Int], Array[Int]) raise PayoffError {
   let k = pick_count(format)
   let na = team_a.length()
@@ -116,7 +117,12 @@ pub fn team_payoff_matrix_screened(
   // non-support rows score strictly less. This guarantees screening never
   // drops a Nash-support selection.
   progress(PhaseStart("nash-scoring", 1))
-  let (row_score, col_score) = screen_nash_scores(screen, size_a, size_b)
+  let (row_score, col_score) = screen_nash_scores(
+    screen,
+    size_a,
+    size_b,
+    nash_config~,
+  )
   let row_keep = retain_top_indices(row_score, keep_top_quantile)
   let col_keep = retain_top_indices(col_score, keep_top_quantile)
   progress(PhaseEnd("nash-scoring"))
@@ -359,25 +365,26 @@ pub fn refine_one_cell(
 /// Row score = expected value under opponent's Nash strategy; all Nash-support
 /// rows achieve exactly the game value (tied at top), non-support rows achieve
 /// strictly less. Column scores are negated (minimizer perspective).
+///
+/// The equilibrium comes from `solve_with_fallback`, the same verified path as
+/// the select result, so a simplex pair that fails `verify_simplex` is repaired
+/// or replaced before it ranks selections.
 pub fn screen_nash_scores(
   screen : Array[Array[Double]],
   size_a : Int,
   size_b : Int,
+  nash_config? : NashSolverConfig = NashSolverConfig::default(),
 ) -> (Array[Double], Array[Double]) raise PayoffError {
   let screen_matrix = match @nash.FiniteMatrix::new(screen) {
     Ok(m) => m
     Err(_) => raise EmptyCombatants
   }
-  let screen_lp = @nash.solve_zero_sum(screen_matrix) catch {
-    _ => raise EmptyCombatants
+  let solved = solve_with_fallback(screen_matrix, config=nash_config) catch {
+    err => raise ScreeningNashError(@debug.to_string(err))
   }
-  let (row_nash, col_nash) = match screen_lp {
-    Optimal(row_strategy~, col_strategy~, ..) => {
-      dp_profile_add(dp_profile_screen_lp)
-      (row_strategy, col_strategy)
-    }
-    _ => raise EmptyCombatants
-  }
+  dp_profile_add(dp_profile_screen_lp)
+  let row_nash = solved.row_strategy
+  let col_nash = solved.col_strategy
   let row_score = Array::make(size_a, 0.0)
   for i in 0..<size_a {
     let mut s = 0.0
@@ -888,6 +895,7 @@ pub fn team_payoff_matrix_screened_parallel(
   child_progress_mode? : String = "off",
   child_progress_every? : Int = 0,
   shard_timeout_ms? : Int = 7_200_000,
+  nash_config? : NashSolverConfig = NashSolverConfig::default(),
 ) -> (@nash.FiniteMatrix, Array[Int], Array[Int]) raise PayoffError {
   let k = pick_count(format)
   let na = team_a.length()
@@ -950,7 +958,12 @@ pub fn team_payoff_matrix_screened_parallel(
 
   // ---- Phase B: Nash scoring on the parent ------------------------------
   progress(PhaseStart("nash-scoring", 1))
-  let (row_score, col_score) = screen_nash_scores(screen, size_a, size_b)
+  let (row_score, col_score) = screen_nash_scores(
+    screen,
+    size_a,
+    size_b,
+    nash_config~,
+  )
   let row_keep = retain_top_indices(row_score, keep_top_quantile)
   let col_keep = retain_top_indices(col_score, keep_top_quantile)
   progress(PhaseEnd("nash-scoring"))

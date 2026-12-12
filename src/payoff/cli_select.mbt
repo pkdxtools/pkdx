@@ -1180,6 +1180,7 @@ pub fn compute_select_with_team_model(
           progress~,
           child_progress_mode~,
           child_progress_every~,
+          nash_config~,
         ) catch {
           err => raise InnerError(@debug.to_string(err))
         }
@@ -1199,6 +1200,7 @@ pub fn compute_select_with_team_model(
           dp_log_every~,
           my_fresh~,
           opp_fresh~,
+          nash_config~,
         ) catch {
           err => raise InnerError(@debug.to_string(err))
         }

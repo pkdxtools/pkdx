@@ -6,7 +6,9 @@ fn dr_pair(
   spe : Int,
   moves : Array[@model.Move],
 ) -> Combatant {
-  mk_combatant(mk_pokemon(name, "ノーマル", "", hp, atk, 80, 80, 80, spe), moves)
+  with_pool_hp(
+    mk_combatant(mk_pokemon(name, "ノーマル", "", hp, atk, 80, 80, 80, spe), moves),
+  )
 }
 
 ///|

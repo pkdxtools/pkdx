@@ -89,7 +89,7 @@ fn flch_cmb(
     mega_form: None,
     nature: None,
     stat_points: None,
-    actual_stats: None,
+    actual_stats: pool_hp_stats(pokemon.hp),
     ivs: None,
     gender: Gender::Unknown,
   }

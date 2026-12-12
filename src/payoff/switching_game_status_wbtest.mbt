@@ -427,8 +427,7 @@ test "eot_leftovers_heal: non-leftovers items are no-op" {
 ///|
 test "apply_eot: たべのこし heals before status slip" {
   // たべのこし 装備 + Burn。EOT 順は heal → burn slip。
-  // actual_stats の HP をプール (pokemon.hp = 100) に揃える。回復は
-  // effective_hp、やけど slip はプールで、どちらも 100/16 = 6。
+  // actual_stats で最大 HP を 100 にする。回復もやけど slip も 100/16 = 6。
   // pre 80 → 86 → 80。
   let poke = mk_test_pokemon("d", "ノーマル")
   let mut combatant = mk_test_combatant(poke)

@@ -98,23 +98,22 @@ fn disguise_reduced_mean(
 }
 
 ///|
-/// Effective Lv50 max-HP realized from a combatant's base HP plus its
-/// `stat_system`. Payoff helpers that need a denominator for damage ratios
-/// (e.g. `pkdx nash graph` team-form fast path) go through here instead of
-/// reading `c.pokemon.hp` directly, which carries the base stat.
+/// Lv50 の最大 HP。HP プールの大きさ (初期 HP・HP 比の分母・満タン判定・
+/// 最大 HP の割合で決まる量) はすべてこれを使う。`c.pokemon.hp` は種族値。
 ///
-/// `actual_stats` が与えられていればユーザ指定の HP 実数値を優先する。
-/// そうでなければ stat_system のデフォルト (Champions: SP=32, Standard:
-/// EV252/IV31) で算出する。damage engine の def_hp_override と整合するため、
-/// ratio 計算で使う分母をここで揃えておく。
-fn effective_hp(c : Combatant) -> Int {
+/// ダメージ計算が防御側に使う HP と同じ数: `actual_stats` があればその H
+/// (`def_hp_override`)、無ければ防御側の既定 (無振り。Champions は SP0、
+/// Standard は IV31・EV0)。メガは HP を変えない (`effective_combatant` が保つ)。
+/// 種族値 0 以下 (欠けた入力・空きスロット) は 0 で、最初からひんし。
+pub fn combatant_max_hp(c : Combatant) -> Int {
   match c.actual_stats {
-    Some(arr) => arr[0]
-    None =>
+    Some(arr) if arr.length() > 0 && arr[0] > 0 => arr[0]
+    _ if c.pokemon.hp <= 0 => 0
+    _ =>
       match c.stat_system {
         @model.Champions =>
-          @damage.calc_stat_champions(c.pokemon.hp, is_hp=true)
-        @model.Standard => @damage.calc_stat(c.pokemon.hp, is_hp=true)
+          @damage.calc_def_stat_champions(c.pokemon.hp, is_hp=true)
+        @model.Standard => @damage.calc_def_stat(c.pokemon.hp, is_hp=true)
       }
   }
 }

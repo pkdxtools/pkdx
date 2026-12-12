@@ -1,7 +1,7 @@
 ///|
 /// かんそうはだのターン終了。Champions `TOKUSEIINFO_SYN_087`
 /// (champout `50e7233`): あめは最大 HP の 1/8 回復、にほんばれは 1/8 減少。
-/// 砂チップと同じ天候 residual で、たべのこしより前。分母は `effective_hp`。
+/// 砂チップと同じ天候 residual で、たべのこしより前。分母は `combatant_max_hp`。
 /// 特性が無い側と、雨・日照以外の天候は HP を変えない。
 
 ///|
@@ -163,17 +163,15 @@ test "かんそうはだ: 控えは回復せず、メガ後の実効特性で判
 }
 
 ///|
-fn ds_splash(ability : String, pool : Int, realized : Int) -> Combatant {
-  let base = ds_mon(ability, realized)
-  let p = { ..base.pokemon, hp: pool }
+fn ds_splash(ability : String, max_hp : Int) -> Combatant {
   let splash = mk_move("はねる", "ノーマル", @model.Status, 0)
-  { ..base, pokemon: p, moves: [splash] }
+  { ..ds_mon(ability, max_hp), moves: [splash] }
 }
 
 ///|
 test "かんそうはだ: はねる1ターンの日照はDPとMCで最大HPの1/8減る" {
-  let own = [ds_splash("かんそうはだ", 100, 100)]
-  let opp = [ds_splash("", 100, 100)]
+  let own = [ds_splash("かんそうはだ", 100)]
+  let opp = [ds_splash("", 100)]
   let state = h1_state_from_weather_field(
     @model.Sun, @model.Field::None, own, opp,
   )
@@ -193,7 +191,7 @@ test "かんそうはだ: はねる1ターンの日照はDPとMCで最大HPの1/
   )
   let expect = (88.0 / 100.0 - 1.0) / 2.0
   assert_true(ds_near(mc, expect))
-  let plain = [ds_splash("", 100, 100)]
+  let plain = [ds_splash("", 100)]
   let mc_plain = team_monte_carlo_value(
     plain, opp, 1, 1UL, turn_limit=1, weather=@model.Sun,
   )
@@ -202,18 +200,18 @@ test "かんそうはだ: はねる1ターンの日照はDPとMCで最大HPの1/
 
 ///|
 test "かんそうはだ: MCの雨回復は特性がある側だけ" {
-  // 初期 HP は pokemon.hp、回復分母は effective_hp。プール 50 に対し
-  // 実数 160 なら 160/8 = 20 回復して 70 になり、満タン開始でも観測できる。
-  let own = [ds_splash("かんそうはだ", 50, 160)]
-  let opp = [ds_splash("", 160, 160)]
+  // 相手の のしかかり で減った HP を、特性がある側だけ 160/8 = 20 回復する。
+  // 満タン開始では回復が上限で消えるので、先に削られる構成にする。
+  let hit = mk_move("のしかかり", "ノーマル", @model.Physical, 80)
+  let own = [ds_splash("かんそうはだ", 160)]
+  let opp = [{ ..ds_splash("", 160), moves: [hit] }]
   let mc = team_monte_carlo_value(
     own, opp, 1, 3UL, turn_limit=1, weather=@model.Rain,
   )
-  let expect = (70.0 / 50.0 - 1.0) / 2.0
-  assert_true(ds_near(mc, expect))
-  let plain = [ds_splash("", 50, 160)]
+  let plain = [ds_splash("", 160)]
   let mc_plain = team_monte_carlo_value(
     plain, opp, 1, 3UL, turn_limit=1, weather=@model.Rain,
   )
-  assert_true(ds_near(mc_plain, 0.0))
+  assert_true(mc_plain <= -20.0 / 160.0 / 2.0)
+  assert_true(ds_near(mc - mc_plain, 20.0 / 160.0 / 2.0))
 }

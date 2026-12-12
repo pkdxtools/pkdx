@@ -37,7 +37,7 @@ fn pl_cmb(
     mega_form: None,
     nature: None,
     stat_points: None,
-    actual_stats: None,
+    actual_stats: pool_hp_stats(pokemon.hp),
     ivs: None,
     gender: Gender::Unknown,
   }
@@ -54,10 +54,10 @@ fn pl_parity_state(
   let my_hps = Array::make(my_team.length(), 0)
   let opp_hps = Array::make(opp_team.length(), 0)
   for i in 0..<my_team.length() {
-    my_hps[i] = my_team[i].pokemon.hp
+    my_hps[i] = combatant_max_hp(my_team[i])
   }
   for i in 0..<opp_team.length() {
-    opp_hps[i] = opp_team[i].pokemon.hp
+    opp_hps[i] = combatant_max_hp(opp_team[i])
   }
   {
     my_active: 0,

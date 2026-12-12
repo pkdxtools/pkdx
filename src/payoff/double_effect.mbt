@@ -360,7 +360,7 @@ fn double_move_fails(
           move_chosen_on(state, actors, slot, my, opp),
           foe_ability=foe.ability,
           foe_hp=hp_at(state, slot),
-          foe_max_hp=foe.pokemon.hp,
+          foe_max_hp=combatant_max_hp(foe),
         )
       }
     _ => true
@@ -491,7 +491,7 @@ fn flinch_p_now(
     move_chosen_on(state, actors, target, my, opp),
     foe_ability=def.ability,
     foe_hp=hp_at(state, target),
-    foe_max_hp=def.pokemon.hp,
+    foe_max_hp=combatant_max_hp(def),
   )
   if chance <= 0 {
     return 0.0

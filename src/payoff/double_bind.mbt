@@ -249,7 +249,7 @@ fn tick_double_binds(
     let mon = defender_of(state, slot, my, opp)
     let item = bind_source_item(code, my, opp)
     let (next_hp, next_turns) = tick_one_bind(
-      turns, hp, source_hp, status_slip_max_hp(mon), mon.ability, item,
+      turns, hp, source_hp, combatant_max_hp(mon), mon.ability, item,
     )
     set_hp(state, slot, next_hp)
     if next_turns <= 0 {

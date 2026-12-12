@@ -32,6 +32,7 @@ fn ic_pokemon(name : String, type1 : String, type2 : String) -> @model.Pokemon {
 }
 
 ///|
+/// state の HP 200 を最大 HP にする (`actual_stats` は H だけ固定、他は既定)。
 fn ic_combatant(
   pokemon : @model.Pokemon,
   ability? : String = "",
@@ -48,7 +49,7 @@ fn ic_combatant(
     mega_form,
     nature: None,
     stat_points: None,
-    actual_stats: None,
+    actual_stats: Some([pokemon.hp, 0, 0, 0, 0, 0]),
     ivs: None,
     gender: @payoff.Gender::Unknown,
   }

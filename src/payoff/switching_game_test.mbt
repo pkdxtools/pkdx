@@ -1,5 +1,5 @@
 ///|
-/// Helper: dummy team of `n` Pokemon, each with HP `hp`, one damage move,
+/// Helper: dummy team of `n` Pokemon, each with max HP `hp`, one damage move,
 /// identical stats — used for terminal/action unit tests where stat details
 /// don't matter.
 fn build_dummy_team(n : Int, hp : Int) -> Array[@payoff.Combatant] {
@@ -8,6 +8,7 @@ fn build_dummy_team(n : Int, hp : Int) -> Array[@payoff.Combatant] {
     mk_combatant(
       mk_pokemon("", "ノーマル", "", hp, 100, 100, 100, 100, 100),
       [mk_move("mv", "ノーマル", @model.Physical, 60)],
+      actual_stats=Some([hp, 0, 0, 0, 0, 0]),
     ),
   )
   for i in 0..<n {
@@ -24,6 +25,7 @@ fn build_dummy_team(n : Int, hp : Int) -> Array[@payoff.Combatant] {
         100,
       ),
       [mk_move("mv", "ノーマル", @model.Physical, 60)],
+      actual_stats=Some([hp, 0, 0, 0, 0, 0]),
     )
   }
   out
@@ -2680,10 +2682,10 @@ fn switching_game_winrate_no_prune(
   let my_hps = Array::make(my_team.length(), 0)
   let opp_hps = Array::make(opp_team.length(), 0)
   for i in 0..<my_team.length() {
-    my_hps[i] = my_team[i].pokemon.hp
+    my_hps[i] = @payoff.combatant_max_hp(my_team[i])
   }
   for i in 0..<opp_team.length() {
-    opp_hps[i] = opp_team[i].pokemon.hp
+    opp_hps[i] = @payoff.combatant_max_hp(opp_team[i])
   }
   let my_megaed = Array::make(my_team.length(), false)
   let opp_megaed = Array::make(opp_team.length(), false)

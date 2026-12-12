@@ -140,7 +140,7 @@ test "MC: ぼうじんはねむりごなを止め、かたやぶりは止めな�
 test "MC: ばけのかわはかたやぶりで割れず、ダメージが通る" {
   let mv = mbmc_quake()
   let opp = mbmc_holder("ばけのかわ", "ノーマル")
-  let chip = effective_hp(opp) / 8
+  let chip = combatant_max_hp(opp) / 8
   let intact = disguise_intact_mc([opp], 0, [false])
   assert_true(intact)
   let (hp, _, bust, immune) = team_perform_attack(

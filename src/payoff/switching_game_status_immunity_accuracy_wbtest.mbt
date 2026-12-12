@@ -306,8 +306,9 @@ test "でんじはの無効はメガ後のタイプで決まり、ちくでん�
   let absorbed = sia_outs(mine, volt, im_state())
   @debug.assert_eq(absorbed.length(), 1)
   @debug.assert_eq(absorbed[0].1.opp_status[0], @model.None)
-  // state HP 100 + floor(実効最大HP / 4)。base 100 の Standard 実効HPは 204。
-  @debug.assert_eq(absorbed[0].1.opp_hps[0], 151)
+  // state HP 100 + floor(最大HP / 4)。base 100 の Standard 最大HPは 175。
+  @debug.assert_eq(combatant_max_hp(volt), 175)
+  @debug.assert_eq(absorbed[0].1.opp_hps[0], 143)
 }
 
 ///|

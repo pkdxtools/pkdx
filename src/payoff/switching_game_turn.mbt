@@ -7,7 +7,7 @@
 ///
 /// When either side is currently running on mega-form stats (`me_mega` /
 /// `opp_mega`), the post-mega speed and the post-mega ability are used.
-/// Mega does not change `pokemon.hp`, which is the full-HP denominator.
+/// Mega does not change `combatant_max_hp`, which is the full-HP denominator.
 fn move_turn_sign(
   me : Combatant,
   me_ranks : Array[Int],
@@ -40,10 +40,15 @@ fn move_turn_sign(
   let eff_opp = if opp_para { scarf_opp / 2 } else { scarf_opp }
   turn_order_sign(
     me_eff,
-    effective_priority(me_eff.ability, mv_me, me_hp, me_eff.pokemon.hp),
+    effective_priority(me_eff.ability, mv_me, me_hp, combatant_max_hp(me_eff)),
     eff_me,
     opp_eff,
-    effective_priority(opp_eff.ability, mv_opp, opp_hp, opp_eff.pokemon.hp),
+    effective_priority(
+      opp_eff.ability,
+      mv_opp,
+      opp_hp,
+      combatant_max_hp(opp_eff),
+    ),
     eff_opp,
   )
 }
@@ -204,7 +209,7 @@ fn flinch_roll_deferred(
         target_mv,
         foe_ability=target_eff.ability,
         foe_hp=target_hp,
-        foe_max_hp=target_eff.pokemon.hp,
+        foe_max_hp=combatant_max_hp(target_eff),
       ) > 0
     None => false
   }
@@ -947,7 +952,7 @@ fn resolve_attacker_leg(
       foe_move,
       foe_ability=foe_eff.ability,
       foe_hp=defender_hps[defender_active],
-      foe_max_hp=foe_eff.pokemon.hp,
+      foe_max_hp=combatant_max_hp(foe_eff),
     ) {
     return [(1.0, pre_damage_state)]
   }
@@ -1556,7 +1561,7 @@ fn apply_intimidate_entry(
 
 ///|
 /// 再生力の DP 配線。出ていく slot の mega 後実効特性で判定し、最大 HP は
-/// `pokemon.hp`（メガは HP を変えない。HP プールの上限）。ひんし・非再生力は
+/// `combatant_max_hp`（メガは HP を変えない。HP プールの上限）。ひんし・非再生力は
 /// helper 内で no-op。登場時いかくより前（switch-out → switch-in）に呼ぶ。
 fn apply_regenerator_switch_out(
   team : Array[Combatant],
@@ -1569,7 +1574,7 @@ fn apply_regenerator_switch_out(
   }
   let is_mega = slot < megaed.length() && megaed[slot]
   let eff = effective_combatant(team[slot], is_mega)
-  apply_regenerator_on_switch_out(eff.ability, hps, slot, eff.pokemon.hp)
+  apply_regenerator_on_switch_out(eff.ability, hps, slot, combatant_max_hp(eff))
 }
 
 ///|
@@ -3715,7 +3720,7 @@ fn partial_act_outcomes(
           foe_move,
           foe_ability=foe_eff.ability,
           foe_hp=foe_hp_partial,
-          foe_max_hp=foe_eff.pokemon.hp,
+          foe_max_hp=combatant_max_hp(foe_eff),
         ) {
         return [(1.0, base_state)]
       }
@@ -4259,10 +4264,10 @@ pub fn switching_game_winrate_stats(
   let my_hps = Array::make(my_team.length(), 0)
   let opp_hps = Array::make(opp_team.length(), 0)
   for i in 0..<my_team.length() {
-    my_hps[i] = my_team[i].pokemon.hp
+    my_hps[i] = combatant_max_hp(my_team[i])
   }
   for i in 0..<opp_team.length() {
-    opp_hps[i] = opp_team[i].pokemon.hp
+    opp_hps[i] = combatant_max_hp(opp_team[i])
   }
   let state : SwitchingGameState = {
     my_active: 0,

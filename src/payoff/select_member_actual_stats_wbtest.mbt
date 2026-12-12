@@ -702,10 +702,11 @@ test "effective_combatant: mega recomputes actual_stats from stat_points/nature"
 
 ///|
 /// `stat_points` / `nature` が片方でも欠けているときは post-mega 実数値を
-/// 再計算できないので `None` にフォールバックする (= engine 既定投資へ)。
+/// 再計算できないので A/B/C/D/S は 0 (= engine 既定投資へ) にフォールバックする。
 /// 再計算パスが silent に誤った値を返すより、engine 既定に戻すほうが
-/// 「データが欠けている」ことが payoff 上で分かりやすい。
-test "effective_combatant: mega without stat_points drops actual_stats" {
+/// 「データが欠けている」ことが payoff 上で分かりやすい。HP はメガで変わらない
+/// ので pre-mega の H を残す。
+test "effective_combatant: mega without stat_points keeps only the HP of actual_stats" {
   let src =
     #|{
     #|  "name": "リザードン",
@@ -726,10 +727,10 @@ test "effective_combatant: mega without stat_points drops actual_stats" {
   let pre = parse_single_combatant(src)
   let post = effective_combatant(pre, true)
   match post.actual_stats {
-    None => ()
-    Some(_) =>
-      fail("actual_stats must be dropped when stat_points are not available")
+    Some(arr) => @debug.assert_eq(arr, [153, 0, 0, 0, 0, 0])
+    None => fail("post-mega actual_stats must keep the pre-mega HP")
   }
+  @debug.assert_eq(combatant_max_hp(post), combatant_max_hp(pre))
   // nature は引き続き伝搬 (engine は nature + 既定投資で再計算できる)。
   match post.nature {
     Some(n) => @debug.assert_eq(n.name_ja, "ひかえめ")

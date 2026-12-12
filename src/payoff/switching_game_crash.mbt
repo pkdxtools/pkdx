@@ -128,7 +128,7 @@ fn with_crash_damage(
   }
   let is_mega = user_slot < megaed.length() && megaed[user_slot]
   let eff = effective_combatant(user_team[user_slot], is_mega)
-  let loss = crash_hp_loss(mv, eff.ability, effective_hp(eff))
+  let loss = crash_hp_loss(mv, eff.ability, combatant_max_hp(eff))
   if loss > 0 {
     with_hp_damage(state, user_is_me, user_slot, loss)
   } else {
@@ -445,7 +445,7 @@ fn mc_apply_crash(
   if !@damage.is_crash_move(mv.name) || slot < 0 || slot >= hps.length() {
     return
   }
-  let loss = crash_hp_loss(mv, user.ability, effective_hp(user))
+  let loss = crash_hp_loss(mv, user.ability, combatant_max_hp(user))
   if loss > 0 {
     hps[slot] = clamp_zero(hps[slot] - loss)
   }

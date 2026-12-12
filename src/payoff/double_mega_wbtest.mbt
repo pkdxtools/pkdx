@@ -26,7 +26,9 @@ fn dm_mon(
   mega? : @model.MegaForm? = None,
 ) -> Combatant {
   {
-    ..mk_combatant(mk_pokemon(name, type1, "", hp, atk, def_, spa, spd, spe), [mv]),
+    ..with_pool_hp(
+      mk_combatant(mk_pokemon(name, type1, "", hp, atk, def_, spa, spd, spe), [mv]),
+    ),
     ability,
     mega_form: mega,
   }

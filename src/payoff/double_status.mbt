@@ -185,17 +185,6 @@ fn marginal_status_p(r : @model.DamageCalcResult, chance : Int) -> Double {
 }
 
 ///|
-fn is_pure_status_infliction(mv : @model.Move) -> Bool {
-  if mv.power > 0 || mv.category != @model.Status {
-    return false
-  }
-  match mv.status_effect {
-    Some((_, c)) => c > 0
-    None => false
-  }
-}
-
-///|
 fn same_status_effect(a : @model.Move, b : @model.Move) -> Bool {
   match (a.status_effect, b.status_effect) {
     (None, None) => true

@@ -54,11 +54,6 @@ fn move_heals_self(mv : @model.Move) -> Bool {
 }
 
 ///|
-fn is_self_heal_status(mv : @model.Move) -> Bool {
-  mv.category == @model.Status && move_heals_self(mv)
-}
-
-///|
 fn recoil_parts(mv : @model.Move) -> (Int, Int) {
   if mv.recoil_num <= 0 || mv.recoil_den <= 0 {
     (0, 1)
@@ -93,10 +88,20 @@ fn frac_eq(an : Int, ad : Int, bn : Int, bd : Int) -> Bool {
 ///|
 /// 残す技が、落とす技より使用者の HP を悪くしない。
 /// 反動割合は残す側が同じか小さい。自滅は落とす側も自滅のときだけ。
-/// 吸収割合は残す側が同じか大きい。割合の比較だけなので、威力差で
-/// 実回復が逆転していても残す（落とす方向には倒さない）。
-fn self_hp_not_worse(keeper : @model.Move, dropped : @model.Move) -> Bool {
+/// 葉より前では自滅の有無が同じときだけ（自滅は次のターンの補充を早める）。
+/// 吸収割合は残す側が同じか大きい。ヘドロえきの相手がいれば同じときだけ。
+/// 割合の比較だけなので、威力差で実回復が逆転していても残す
+/// （落とす方向には倒さない）。
+fn self_hp_not_worse(
+  keeper : @model.Move,
+  dropped : @model.Move,
+  leaf? : Bool = true,
+  ooze? : Bool = false,
+) -> Bool {
   if keeper.self_ko && !dropped.self_ko {
+    return false
+  }
+  if !leaf && keeper.self_ko != dropped.self_ko {
     return false
   }
   let (kn, kd) = recoil_parts(keeper)
@@ -106,7 +111,11 @@ fn self_hp_not_worse(keeper : @model.Move, dropped : @model.Move) -> Bool {
   }
   let (kdrain_n, kdrain_d) = drain_parts(keeper)
   let (ddrains_n, ddrains_d) = drain_parts(dropped)
-  frac_le(ddrains_n, ddrains_d, kdrain_n, kdrain_d)
+  if ooze {
+    frac_eq(ddrains_n, ddrains_d, kdrain_n, kdrain_d)
+  } else {
+    frac_le(ddrains_n, ddrains_d, kdrain_n, kdrain_d)
+  }
 }
 
 ///|

@@ -23,15 +23,11 @@
 /// こらえるの旗・引きつけはキーに入れない。
 /// ダメージ平均は段階 1 の `DoubleEvalCache`。選出行列では
 /// `V(A,B) = -V(B,A)` を使い、同じ 4 対 4 を二度解かない。
-/// 葉（残り 1 ターン）では、同じ優先度・命中・範囲で、どの生存相手にも
-/// ダメージが劣り、反動・自滅・吸収でも使用者 HP が悪くならない技を落とす。
-/// 追加効果の状態異常が残す技で覆えないときは残す。反動が小さい技や
-/// 回復技は、ダメージが大きい側が使用者 HP を悪くするなら残す。
-/// まもる・てだすけ・ワイドガード・ファストガード・こらえる・サイドチェンジと、
-/// このゆびとまれ・いかりのこな、変化技の状態異常、自分を回復する変化技は
-/// ダメージ 0 でも残す。
-/// 零和の値は変わらない。それより前のターンでは同じ効果の重複だけを落とす。KO すると次に強い控えが出るため、弱い技を値の前に捨てると厳密で
-/// なくなる。行列を埋めたあと、厳密に支配される純戦略と純鞍点はシングル DP
+/// 行列を作る前に、1 スロットごとに支配される行動と重複を落とす
+/// （`prune_slot_actions`）。モデルの効果が 1 つでもある行動は、効果を覆う
+/// 行動が無ければ残す。ダメージが厳密に劣る技を落とすのは葉だけ。それより前は
+/// KO すると次に強い控えが出るため、弱い技を値の前に捨てると厳密でなくなる。
+/// 行列を埋めたあと、厳密に支配される純戦略と純鞍点はシングル DP
 /// と同じく LP の前に処理する。
 ///
 /// 状態異常は盤面の squad ごとに持ち、メモキーに入れる。確率 1 未満の
@@ -121,15 +117,17 @@ priv struct DoubleDpSearch {
   nodes : Ref[Int]
   hits : Ref[Int]
   failed : Ref[Bool]
+  prune : Bool
 }
 
 ///|
-fn new_dp_search() -> DoubleDpSearch {
+fn new_dp_search(prune? : Bool = true) -> DoubleDpSearch {
   {
     memo: @hashmap.HashMap([]),
     nodes: { val: 0 },
     hits: { val: 0 },
     failed: { val: false },
+    prune,
   }
 }
 
@@ -582,31 +580,40 @@ fn damages_cover(
 ///|
 /// 1 スロットの行動を刈り込む。控えへの交代は落とさない。全部落ちたら元の配列を返す。
 ///
-/// 「何もしない」は、次の残す技に当たらない変化技と、生きている相手全員への
-/// ダメージが 0 の相手だけに当たる技。残す技は、まもる・てだすけ・ワイドガード・
-/// ファストガード・こらえる・サイドチェンジ・このゆびとまれ・いかりのこな、
-/// 設置を張る変化技・きりばらい・おかたづけ・コートチェンジ、変化技の状態異常、
-/// 自分を回復する変化技、能力変化・ひるみ・こんらんが付いた技、メロメロ。
-/// 葉で相手にダメージが入る相手だけの技が 1 つでもあれば「何もしない」を全部落とす。
-/// それ以外は、メガ宣言の有無ごとに先頭の 1 つだけ残す。どちらもダメージ以外の
-/// 効果を比べない。天候・フィールドを張る技、テクスチャー、きあいだめ、
-/// ドラゴンエールも「何もしない」として落ちうる。先頭が相手全員に 0 ダメージの
-/// 自滅技なら、それが残って後ろの「何もしない」が落ちる。葉で全部落とすときも、残る攻撃の
-/// 反動や自滅とは比べない。
+/// 「効果が無い」行動は `slot_move_inert` が決める。モデルの 1 ターンで盤面を
+/// 何も変えない変化技と、相手だけに当たり生きている相手全員へのダメージが 0 で、
+/// それでも起きる効果（自滅・守りの解除・設置と除去・解凍・ニードルガードと
+/// メロメロボディへの接触・ひらいしん / よびみず / もらいび）を持たない技。
+/// 天候・フィールド・テクスチャー・きあいだめ・ドラゴンエールなど効果のある
+/// 変化技と、ダメージ 0 の自滅技は「効果が無い」に入らない。
+/// - 「効果が無い」行動は、メガ宣言の有無と優先度が同じ組ごとに先頭の 1 つだけ残す
+///   （深さは問わない）。この 2 つが同じなら行動順も相手のはやてがえしの成否も同じ。
+/// - 葉では、メガ宣言の有無と優先度が同じダメージ技で `leaf_beats_pass` を満たす
+///   ものがあれば、その組の「効果が無い」行動を落とす。相手だけに当たり、自滅・
+///   反動・自分の能力低下・ひらいしん / よびみず / もらいび・ニードルガードと
+///   メロメロボディへの接触・相手の解凍が無く、状態異常と能力変化が相手の特性で
+///   裏返らない技。
 ///
 /// 相手だけに当たる技は、優先度・命中・範囲・対象・メガ宣言が同じ技 k があれば、
 /// 生きている相手ごとのダメージで比べて i を落とす（深さは問わない）。
-/// 使用者 HP の増減は自滅の有無と反動・吸収の割合。
+/// どの場合も、i の効果を k が覆い、k だけの効果が使用者側に悪くならないとき
+/// だけ（`prune_effects_cover`。状態異常・ひるみ・こんらん・能力変化・本文に
+/// 百分率がある能力変化・バインド・設置と除去・解凍・接触・守りへの通り方・
+/// ひらいしん / よびみず / もらいび・失敗条件）。使用者 HP の増減は自滅の有無と
+/// 反動・吸収の割合。
 /// - ダメージ・使用者 HP の増減・状態異常が同じなら、後ろの i を落とす。
-///   ひるみ・こんらん・メロメロ・能力変化は比べない。
-/// - ダメージが同じで使用者 HP の増減が違うなら、k が使用者 HP で悪くならず、
-///   追加効果を覆えるときだけ落とす。
-/// - 葉だけは、k のダメージが厳密に勝り、追加効果を覆えて、使用者 HP で
-///   悪くならないときも落とす。
+/// - ダメージが同じで使用者 HP の増減が違うなら、k が使用者 HP で悪くならない
+///   ときだけ落とす。葉より前は自滅の有無が同じときだけ（自滅は補充を早める）。
+/// - 葉だけは、k のダメージが厳密に勝り、使用者 HP で悪くならないときも落とす。
 /// 使用者 HP は割合で比べ、実回復量は見ない。吸収の割合が小さい技は、ダメージが
-/// 大きく実回復が多くても、割合の大きい技を落とさない。
-/// 味方も巻く技は、名前・威力・命中・分類・タイプ・優先度・範囲・対象・メガ宣言が
-/// 同じ重複だけ落とす。
+/// 大きく実回復が多くても、割合の大きい技を落とさない。ヘドロえきの相手がいれば
+/// 吸収の割合が同じときだけ落とす。
+/// 味方も巻く技は、技・優先度・範囲・対象・メガ宣言がすべて同じ重複だけ落とす。
+///
+/// ダメージは選んだ時点の盤面で測る。同じターンの相手のメガシンカ、ターン中の
+/// 天候・ランク・状態の変化は見ない。HP で変わる威力と、ちからずくが本文に百分率が
+/// ある能力変化の技に掛ける補正は掛けずに比べる。相手を先に倒したりひるませたり
+/// して相手の行動が消えることは、使用者側に悪くならないとみなす。
 fn prune_slot_actions(
   cache : DoubleEvalCache,
   mon : Combatant,
@@ -628,20 +635,8 @@ fn prune_slot_actions(
     return actions
   }
   let drop = Array::make(n, false)
-  let mut any_safe = false
-  for i in 0..<n {
-    let view = mega_action_view(mon, actions[i])
-    match double_slot_move(mon, actions[i]) {
-      None => ()
-      Some(mv) =>
-        if foe_only_code(action_code_of(targets, actions[i])) &&
-          max_vs(cache, view, mv, foes, ranks, weather~, field~, flash_lit~, crit_boost~, foe_poisoned~) > 0 {
-          any_safe = true
-        }
-    }
-  }
-  let mut kept_plain = false
-  let mut kept_mega = false
+  let inert = Array::make(n, false)
+  let pri = Array::make(n, 0)
   for i in 0..<n {
     match actions[i] {
       @doubles.BenchTo(_) => ()
@@ -650,35 +645,69 @@ fn prune_slot_actions(
           None => drop[i] = true
           Some(mv) => {
             let view = mega_action_view(mon, actions[i])
-            let code = action_code_of(targets, actions[i])
-            let is_keep = keeps_zero_damage_move(mv.name) ||
-              is_pure_status_infliction(mv) ||
-              is_self_heal_status(mv) ||
-              mv.stat_effects.length() > 0 ||
-              mv.flinch_chance > 0 ||
-              mv.confusion_chance > 0 ||
-              mv.name == "メロメロ"
-            let blank = !is_keep &&
-              (mv.category == @model.Status ||
-                (foe_only_code(code) &&
-                  max_vs(cache, view, mv, foes, ranks, weather~, field~, flash_lit~, crit_boost~, foe_poisoned~) == 0))
-            if blank {
-              let mega = action_declares_mega(actions[i])
-              let kept = if mega { kept_mega } else { kept_plain }
-              if leaf && any_safe {
-                drop[i] = true
-              } else if kept {
-                drop[i] = true
-              } else if mega {
-                kept_mega = true
-              } else {
-                kept_plain = true
-              }
-            }
+            pri[i] = double_actor_priority(view, mv)
+            inert[i] = slot_move_inert(
+              cache,
+              view,
+              mv,
+              action_code_of(targets, actions[i]),
+              foes,
+              allies,
+              ranks,
+              weather,
+              field,
+              flash_lit,
+              crit_boost,
+              foe_poisoned,
+            )
           }
         }
     }
   }
+  for i in 0..<n {
+    if !inert[i] {
+      continue
+    }
+    for k in 0..<i {
+      if inert[k] &&
+        !drop[k] &&
+        pri[k] == pri[i] &&
+        same_mega_flag(actions[i], actions[k]) {
+        drop[i] = true
+        break
+      }
+    }
+  }
+  if leaf {
+    for i in 0..<n {
+      if !inert[i] || drop[i] {
+        continue
+      }
+      for k in 0..<n {
+        if inert[k] ||
+          pri[k] != pri[i] ||
+          !same_mega_flag(actions[i], actions[k]) {
+          continue
+        }
+        match double_slot_move(mon, actions[k]) {
+          None => ()
+          Some(mk) =>
+            if leaf_beats_pass(
+                mega_action_view(mon, actions[k]),
+                mk,
+                action_code_of(targets, actions[k]),
+                foes,
+                allies,
+                weather,
+              ) {
+              drop[i] = true
+              break
+            }
+        }
+      }
+    }
+  }
+  let ooze = any_ability_in(foes, ["ヘドロえき"])
   for i in 0..<n {
     if drop[i] {
       continue
@@ -694,13 +723,8 @@ fn prune_slot_actions(
       None => ()
       Some(mi) => {
         let view_i = mega_action_view(mon, actions[i])
-        let pri_i = double_actor_priority(view_i, mi)
         let code_i = action_code_of(targets, actions[i])
         let chosen_i = chosen_index_of(actions[i])
-        // 味方を巻く技は、仮のダメージ比較が当たる先とずれる。
-        // 同じ威力・範囲の重複だけ落とす。相手だけに当たる技は、
-        // 生存している相手全員へのダメージで比較する。
-        // メガする行動としない行動は、与ダメージが同じでも受ける側が変わる。
         if !foe_only_code(code_i) {
           for k in 0..<i {
             if drop[k] || !same_mega_flag(actions[i], actions[k]) {
@@ -709,13 +733,8 @@ fn prune_slot_actions(
             match double_slot_move(mon, actions[k]) {
               None => ()
               Some(mk) =>
-                if double_actor_priority(mega_action_view(mon, actions[k]), mk) ==
-                  pri_i &&
-                  mk.accuracy == mi.accuracy &&
-                  mk.power == mi.power &&
-                  mk.category == mi.category &&
-                  mk.type_ == mi.type_ &&
-                  mk.name == mi.name &&
+                if pri[k] == pri[i] &&
+                  mk == mi &&
                   action_code_of(targets, actions[k]) == code_i &&
                   chosen_index_of(actions[k]) == chosen_i {
                   drop[i] = true
@@ -730,8 +749,7 @@ fn prune_slot_actions(
             match double_slot_move(mon, actions[k]) {
               None => ()
               Some(mk) =>
-                if double_actor_priority(mega_action_view(mon, actions[k]), mk) ==
-                  pri_i &&
+                if pri[k] == pri[i] &&
                   mk.accuracy == mi.accuracy &&
                   action_code_of(targets, actions[k]) == code_i &&
                   chosen_index_of(actions[k]) == chosen_i {
@@ -741,11 +759,12 @@ fn prune_slot_actions(
                     ally_poisoned~,
                   )
                   let same = same_status_effect(mk, mi)
-                  let covered = secondary_covered_by(mk, mi) &&
-                    effects_covered_by(mk, mi)
-                  let self_ok = self_hp_not_worse(mk, mi)
+                  let covered = prune_effects_cover(
+                    view_i, mk, mi, foes, allies, weather, leaf,
+                  )
+                  let self_ok = self_hp_not_worse(mk, mi, leaf~, ooze~)
                   let self_eq = self_cost_equal(mk, mi)
-                  if (rel == 0 && self_eq && k < i && same) ||
+                  if (rel == 0 && self_eq && k < i && same && covered) ||
                     (rel == 0 && !self_eq && self_ok && covered) ||
                     (leaf && rel == 1 && covered && self_ok) {
                     drop[i] = true
@@ -938,9 +957,13 @@ fn joints_for(
   my : Array[Combatant],
   opp : Array[Combatant],
   all_targets : Array[Array[Int]],
+  prune? : Bool = true,
 ) -> Array[@doubles.DoubleJointAction] {
   let left_raw = raw_slot_actions(state, is_me, true, my, opp, all_targets)
   let right_raw = raw_slot_actions(state, is_me, false, my, opp, all_targets)
+  if !prune {
+    return product_joints(left_raw, right_raw)
+  }
   let left = prune_one_slot(
     cache, state, is_me, true, left_raw, my, opp, all_targets, leaf,
   )
@@ -1160,8 +1183,26 @@ fn double_dp_actions(
   config : NashSolverConfig,
 ) -> Double {
   let leaf = turns_left <= 1
-  let my_js = joints_for(cache, state, true, leaf, my, opp, my_targets)
-  let opp_js = joints_for(cache, state, false, leaf, my, opp, opp_targets)
+  let my_js = joints_for(
+    cache,
+    state,
+    true,
+    leaf,
+    my,
+    opp,
+    my_targets,
+    prune=search.prune,
+  )
+  let opp_js = joints_for(
+    cache,
+    state,
+    false,
+    leaf,
+    my,
+    opp,
+    opp_targets,
+    prune=search.prune,
+  )
   if my_js.length() == 0 || opp_js.length() == 0 {
     return double_terminal(state, my, opp)
   }

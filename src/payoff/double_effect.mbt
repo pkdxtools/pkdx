@@ -194,34 +194,6 @@ fn move_for_target(mv : @model.Move, target : Int) -> @model.Move {
 }
 
 ///|
-fn effects_covered_by(keeper : @model.Move, dropped : @model.Move) -> Bool {
-  if dropped.confusion_chance > keeper.confusion_chance {
-    return false
-  }
-  if dropped.name == "メロメロ" && keeper.name != "メロメロ" {
-    return false
-  }
-  if dropped.flinch_chance > keeper.flinch_chance {
-    return false
-  }
-  let n = dropped.stat_effects.length()
-  if n == 0 {
-    return true
-  }
-  if n != keeper.stat_effects.length() {
-    return false
-  }
-  for i in 0..<n {
-    let x = dropped.stat_effects[i]
-    let y = keeper.stat_effects[i]
-    if x.stat != y.stat || x.delta != y.delta || x.target != y.target {
-      return false
-    }
-  }
-  true
-}
-
-///|
 fn apply_flinch_result(
   state : DoubleFieldHp,
   origin : @doubles.DoubleSlot,

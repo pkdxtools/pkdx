@@ -461,7 +461,7 @@ test "prune does not drop mega or the unmegaed move across that boundary" {
 ///|
 test "prune compares damage against the mega form already on the field" {
   let water = mk_move("みずでっぽう", "みず", @model.Special, 80)
-  let grass = mk_move("エナジーボール", "くさ", @model.Special, 80)
+  let grass = mk_move("マジカルリーフ", "くさ", @model.Special, 80)
   let splash = mk_move("はねる", "ノーマル", @model.Status, 0)
   let user = dm_mon("User", "ノーマル", 180, 40, 80, 180, 80, 80, water)
   let user2 = { ..user, moves: [water, grass] }

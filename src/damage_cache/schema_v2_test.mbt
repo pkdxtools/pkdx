@@ -6,8 +6,8 @@
 /// on multi-hit moves.
 
 ///|
-test "SCHEMA_VERSION invalidates rolls cached before Sniper's critical boost" {
-  @debug.debug_inspect(@damage_cache.SCHEMA_VERSION, content="10")
+test "SCHEMA_VERSION invalidates ko text cached before the focus sash rule" {
+  @debug.debug_inspect(@damage_cache.SCHEMA_VERSION, content="11")
 }
 
 ///|

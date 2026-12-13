@@ -6,9 +6,10 @@
 /// - 自分への変化 (対象 0) は追加効果ではない: ちからずく でも残る。
 /// - 変化技 (power = 0) の りんぷん は止めない (既存挙動の番人)。
 ///
-/// 行動順: 素早さ 90 の自分が がんせきふうじ、素早さ 120 の相手が たいあたり。
-/// 1 ターン目は相手が先に動き、がんせきふうじ の命中で相手の素早さが 1 段下がる。
-/// 2 ターン目の行動順は `move_turn_sign` で +1 (自分が先) に反転する。
+/// 行動順は Lv50 の実数値 S × ランク補正で決まる (#289。種族値では決めない)。
+/// Case 2 は種族値と実数値を逆向きに置いて、その規則を縛る: 自分は種族値が速いが実数値 S は 110、
+/// 相手は種族値が遅いが実数値 S は 150。1 ターン目は相手が先攻。がんせきふうじ の命中で相手の
+/// S は 1 段下がり 150 × 2/3 = 100 になるので、2 ターン目は自分が先攻 (+1) に反転する。
 
 ///|
 fn dod_rock_tomb(accuracy? : Int = 100) -> @model.Move {
@@ -84,14 +85,28 @@ test "がんせきふうじ: 命中で相手の素早さが 1 段下がる (全�
 }
 
 ///|
-/// **Case 2 (行動順の反転)**: 1 ターン後の状態で行動順の符号が -1 (相手先攻) から
-/// +1 (自分先攻) に変わる。ランクを読まない素の比較 (1 ターン目) と揃える。
-test "がんせきふうじ: 次ターンの行動順が反転する (相手 Spe -1 後は自分が先攻)" {
+/// 実数値 S を `real`、種族値の素早さを `base` にする。行動順は実数値 S で決まる (#289)。
+/// 種族値を実数値と逆向きに置くと、種族値で判定するエンジンは符号が逆になる (感度ガード)。
+fn dod_real_spe(c : Combatant, real : Int, base : Int) -> Combatant {
+  {
+    ..c,
+    pokemon: { ..c.pokemon, spe: base },
+    actual_stats: Some([200, 0, 0, 0, 0, real]),
+  }
+}
+
+///|
+/// **Case 2 (行動順の反転・Lv50 実数値)**: 種族値では自分が速く、実数値 S では相手が速い組。
+/// 1 ターン目は相手が先攻 (S 150 > 110)。がんせきふうじ の命中で相手の S は 1 段下がり
+/// `effective_speed(150, -1) = 100` になり、2 ターン目は自分が先攻 (110 > 100) に反転する。
+test "がんせきふうじ: 次ターンの行動順が反転する (実数値 S × ランク補正、種族値では逆)" {
   let rock = dod_rock_tomb()
   let tackle = dod_tackle()
-  let me = dod_me([rock, tackle])
-  let opp = dod_opp([tackle])
+  let me = dod_real_spe(dod_me([rock, tackle]), 110, 150)
+  let opp = dod_real_spe(dod_opp([tackle]), 150, 100)
   let zero = [0, 0, 0, 0, 0]
+  // 実数値 S × ランク補正 (`effective_speed`) を直接確認する。
+  @debug.assert_eq(effective_speed(combatant_speed(opp), -1), 100)
   let before = move_turn_sign(
     me, zero, tackle, false, false, 200,
     opp, zero, tackle, false, false, 200,

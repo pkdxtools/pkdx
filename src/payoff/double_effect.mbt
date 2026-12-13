@@ -13,7 +13,8 @@
 /// `flinch_chance_vs_choice` / `fake_out_fails` / `first_impression_fails` /
 /// `flinched_outcomes` / `flinch_blocked_by_ability` を使う。
 /// ふくつのこころはひるみが行動を止めたときだけ素早さ +1。
-/// ちからずくはひるみを外し、能力変化は残す（シングルの `secondary_gated_move`）。
+/// ちからずくはひるみを外す。相手への確定能力低下 (対象 1) も追加効果として外す（`opp_drop_secondary_gated`、
+/// シングルと同じ SSoT）。自分への能力変化は残す。
 ///
 /// 能力変化は `stat_effects` の確定効果だけ。DB に chance は無く、
 /// 段階は 0..4（攻撃・防御・特攻・特防・素早さ）。命中・回避は足さない。
@@ -407,6 +408,11 @@ fn apply_struck_stats(
   let idx = slot_index(target)
   let before = rank_before(state, idx)
   let seen = defender_for_mold_breaker(atk, def)
+  // 相手への確定能力低下は追加効果: ちからずく / りんぷん / HP 減少なしで落とす (DP / MC と同じ SSoT)。
+  let opp_mv = opp_drop_secondary_gated(mv, lost, atk.ability, seen.ability)
+  if !has_effect_target(opp_mv, 1) {
+    return
+  }
   if flower_veil_blocks(state, idx, seen, my, opp) {
     return
   }
@@ -416,7 +422,7 @@ fn apply_struck_stats(
     self_ranks,
     opp_ranks,
     true,
-    move_for_target(mv, 1),
+    move_for_target(opp_mv, 1),
     attacker_ability=atk.ability,
     defender_ability=seen.ability,
     defender_type1=seen.pokemon.type1,

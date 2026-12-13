@@ -139,6 +139,8 @@ pub(all) struct Move {
 
 payoff 層 (`SwitchingGame` / `MonteCarloSim`) は再帰 / rollout 内で `move.priority` / `move.stat_effects` を直接参照するだけ。別キャッシュや lookup 関数は不要。
 
+**ダメージ技の確定能力変化 (m024)**: 本文に「N% chance」が無く 100% で付く能力変化を `stat_effects` に持つダメージ技は 28 件 (`pkdx_patch/024_move_meta_damage_stat`、champout `c58cd0e` の `WAZAINFO_SYN_*`)。対象 1 (相手) は追加効果 (Showdown `secondary`) なので、`opp_drop_secondary_gated` (`switching_game_effects.mbt`) が次の 3 つで落とす: (1) この命中で相手の HP が減らない (`hp_lost <= 0`)、(2) 攻撃側が ちからずく (`ability_strips_secondaries`)、(3) 受け手が りんぷん (`ability_blocks_secondary`、かたやぶりで見ない特性は `defender_ability_for_move`)。ちからずく の 1.3 倍は `move_has_sheer_force_effect` が同じ集合で見る。対象 0 (自分) は追加効果ではないので、ちからずく でも残る。変化技 (power = 0) の相手ダウンは りんぷん で止まらない。DP (シングル `with_post_hit_effects`)、MC (`team_apply_post_hit`)、ダブル (`apply_struck_stats`) の 3 経路が同じ関数を通る。ダブルの敵全体技 (こごえるかぜ / エレキネット / ワイドブレイカー / バークアウト、champions target 5) は当たった相手ごとに 1 回。スケイルショット は 2〜5 連続技だが、自分への変化は技 1 回につき 1 回 (DP は連続技の分布の枝ごとに 1 回、MC は命中後に 1 回)。こうそくスピン の素早さ +1 は名前で別に扱う (`hazard.mbt` の `move_has_self_stat` ガードで二重にならない)。未投入: 変化技の能力変化のうち `move_meta` に無いもの (いとをはく・わたほうし・ギアチェンジ 等)、いっちょうあがり、とどめばり、命中・回避ランク。
+
 スキル側は `pkdx moves` 出力 (priority / stat_effects / status_effect / flinch_chance / recoil_num・recoil_den / self_ko / recharge / heal_* / weather_set / field_set 込み) をそのまま `pkdx select` の stdin JSON に流し込めば DB 由来のメタが正しく伝わる。効果のキーは既定値 (状態異常なし / flinch 0 / 反動なし / false / 回復・天候・フィールド設定なし) のときは省略される。新技を追加するときは `pkdx_patch/002_move_meta/data.json` に行を追加するだけ — コード変更は不要 (状態異常・ひるみは m017–m019 の投入先に行を足す)。
 
 ### `ValueStats` / `DamageCache` (memoization 観測)

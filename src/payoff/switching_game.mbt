@@ -1507,9 +1507,20 @@ fn apply_damage_variants_fanout(
     // self_ko / recharge / stat_effects compound on the variant-specific
     // damage rather than a single mean. State remains immutable; with_-
     // post_hit_effects produces a fresh copy with updated arrays.
+    // 相手への確定能力低下 (ダメージ技の追加効果): ちからずく / りんぷん / HP 減少なしで落とす。
+    // SSoT は `opp_drop_secondary_gated`。対象 1 の無い技は同じ `attacker_move` を返す。
+    let opp_drop_move = opp_drop_secondary_gated(
+      attacker_move,
+      actual_dmg,
+      atk_break_ability,
+      defender_ability_for_move(
+        atk_break_ability,
+        defender_team[target_slot].ability,
+      ),
+    )
     let state_v0 = with_post_hit_effects(
       state_dmg, attacker_is_me, attacker_slot, target_slot, attacker_team, defender_team,
-      attacker_move, dmg_for_effects,
+      opp_drop_move, dmg_for_effects,
     )
     // てっていこうせん の最大 HP 反動: 命中は実ダメージ (dmg_for_effects) > 0 のときだけ
     // 発動する (Showdown `totalDamage` が真のときのみ `applyRecoilDamage`)。

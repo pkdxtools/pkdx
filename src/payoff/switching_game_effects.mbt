@@ -354,7 +354,8 @@ pub fn secondary_gated_move(
   if mv.power <= 0 {
     return if mv.flinch_chance > 0 { { ..mv, flinch_chance: 0 } } else { mv }
   }
-  // 追加効果 (状態異常 / ひるみ) をすべて落とした写し。能力変化は残す。
+  // 追加効果 (状態異常 / ひるみ) をすべて落とした写し。相手への確定能力低下は
+  // `opp_drop_secondary_gated` が落とす (DP 呼び出し側で別に適用)。自分への能力変化は残す。
   // ちからずく の 1.3 倍が乗る集合は `move_has_sheer_force_effect` (この写しで
   // 消える chance > 0 の状態異常と flinch_chance)。
   let no_secondary = @damage.clear_damaging_secondaries(mv)
@@ -375,6 +376,39 @@ pub fn secondary_gated_move(
     return no_secondary
   }
   mv
+}
+
+///|
+/// ダメージ技の相手への確定能力低下 (`stat_effects` の対象 1) は追加効果として扱い、
+/// `secondary_gated_move` と同じ規則で落とした写しを返す (DP / MC / ダブルで共通の SSoT)。
+/// - `hp_lost <= 0`: この命中で相手の HP が 1 も減らなかった。ばけのかわ の chip は HP を減らすので付く。
+/// - 攻撃側が ちからずく (`ability_strips_secondaries`): 追加効果を失う (1.3 倍は
+///   `move_has_sheer_force_effect` 側)。
+/// - 受け手が りんぷん (`ability_blocks_secondary`): 追加効果を全て止める。`defender_ability_seen`
+///   はかたやぶりで見ない特性を渡す (`defender_ability_for_move`)。
+/// 変化技 (`power = 0`) と自分への変化 (対象 0) は触らない。対象 1 が無い技は同じ `mv` を返す。
+/// 相手の生存・交代・クリアボディ等の遮断は `apply_stat_effects` 側で従来どおり見る。
+pub fn opp_drop_secondary_gated(
+  mv : @model.Move,
+  hp_lost : Int,
+  attacker_ability : String,
+  defender_ability_seen : String,
+) -> @model.Move {
+  if mv.power <= 0 || !has_effect_target(mv, 1) {
+    return mv
+  }
+  if hp_lost > 0 &&
+    !ability_strips_secondaries(attacker_ability) &&
+    !ability_blocks_secondary(defender_ability_seen) {
+    return mv
+  }
+  let kept : Array[@model.StatEffect] = []
+  for eff in mv.stat_effects {
+    if eff.target != 1 {
+      kept.push(eff)
+    }
+  }
+  { ..mv, stat_effects: kept }
 }
 
 ///|

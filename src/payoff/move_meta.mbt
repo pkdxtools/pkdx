@@ -25,7 +25,8 @@ pub fn clamp_rank(r : Int) -> Int {
 
 ///|
 /// Clamp a stat stage to the real game range `[-6, +6]`. Used only for the
-/// rank arrays of まけんき / かちき holders (see `clamp_rank_for`).
+/// rank arrays of holders for which `ability_tracks_full_stages` is true
+/// (see `clamp_rank_for`).
 pub fn clamp_stat_stage(r : Int) -> Int {
   if r > 6 {
     6

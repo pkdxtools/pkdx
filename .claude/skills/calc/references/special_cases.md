@@ -525,7 +525,7 @@ pkdx damage ライチュウ ギャラドス 10まんボルト --def-item ソク�
 
 ### 未対応・注意
 
-- **アイテム実在チェックは行わない**: `--def-item` は任意の文字列を受け取り、ハードコード一覧に一致したときだけ適用される。タイプミスや未対応アイテムは黙って無視されるので、半減が掛かったかは出力値で確認すること。レギュレーション内で実際に入手可能かは別途 DB (`items` テーブル) を確認する。Champions の `item_effect` seed は現状オッカのみだけ (`migrate/m012_champions_items.mbt:52-61`) だが、CLI のダメ計はこの DB を見ないため 18 種が一律に効く
+- **アイテム実在チェックは Champions だけ**: Champions では `--atk-item` / `--def-item` / `--incoming-atk-item` を champions.db の `items` と照合し、無い名前はエラーにする。他の version は照合せず、ハードコード一覧に一致したときだけ適用されるので、タイプミスは黙って無視される。半減が掛かったかは出力値で確認すること。レギュレーション内で実際に入手可能かは別途 DB (`items` テーブル) を確認する。Champions の `item_effect` seed は現状オッカのみだけ (`migrate/m012_champions_items.mbt:52-61`) だが、CLI のダメ計はこの DB を見ないため 18 種が一律に効く
 - **payoff 層 (select / nash) は消費を状態として追跡**: `item_consumed` フラグで 1 試合 1 回の消費をモデル化し、消費後はアイテム無しでエンジンを呼ぶ (`payoff/switching_game_effects.mbt:562-650`, `payoff/damage_cache_layer.mbt:485-491`)。CLI 単発計算とは消費の扱いが異なる
 
 ---
@@ -657,6 +657,7 @@ LLM が `damages` / `percents` / `ko` だけを読んで前提を取り違える
 ### 設計上の注意点
 
 - **`--atk-stat` / `--def-stat` / `--def-hp` の override は「rank 前の実数値」**: ランク補正・特性補正・道具補正・天候補正はすべて override の後にも掛かる。イカサマ用途では相手の Atk 実数値を渡せば OK (自分のランクは無視、相手の状態異常は乗る挙動を期待する場合は別途フラグ指定)
+- **`--def-item きあいのタスキ` は確定数だけに効く**: 防御側は満タンとして計算するので、単発の技は 1 発目を HP1 で耐える扱いで `ko_text` を数える (`確定1発` → `確定2発`、`乱数1発(n/16)` → 2 発の判定)。`damages[]` は変えない。連続技とおやこあいは 2 発目以降が満タンでないので変わらない
 - **`--multi-hit expected` は damage では禁止**: payoff レイヤ (nash / select / meta-divergence) 専用の 19/6 期待値近似。pkdx damage で指定すると abort する
 - **`resolve_hit_plan` と ParentalBond の排他性**: 連続技 × おやこあい は連続技が優先。ダブルアタック持ちメガガルーラに `--atk-ability おやこあい` を渡しても 2 回のままで、3〜4 回にはならない
 

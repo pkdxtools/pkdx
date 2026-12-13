@@ -43,7 +43,11 @@
 /// `atk_ability = スナイパー` の既存エントリは旧値（急所 1.5 倍のみ）が残るので、
 /// key は変えずに schema を上げて一括 invalidate する。payoff の急所混合は L2 に
 /// 載らない（L2 は急所なしの 16 ロール表だけ）ので、この bump の対象外。
-pub const SCHEMA_VERSION : Int = 10
+///
+/// v11: `def_item = きあいのタスキ` の単発技は、満タンから 1 発目を耐える扱いで
+/// `ko` を数え直す。key とロールは変わらず `ko` だけが旧値で残るので、schema を上げて
+/// 一括 invalidate する。
+pub const SCHEMA_VERSION : Int = 11
 
 ///|
 const META_KEY_SCHEMA : String = "schema_version"

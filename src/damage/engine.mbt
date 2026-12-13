@@ -623,6 +623,7 @@ pub fn calc_damage(input : @model.DamageCalcInput) -> @model.DamageCalcResult {
   // the resulting `def_stage + offset` to `compute_def_at_stage` per hit
   // and surfaces `def_stage_after` to downstream payoff fanout (#93/#97).
   let stamina_active = is_stamina_ability(def_ability) && triggers_stamina(mv)
+  let holds_focus_sash = def_item == "きあいのタスキ"
 
   // Build the variants[] payload. Each variant carries one hits_count
   // possibility and its probability mass.
@@ -707,7 +708,11 @@ pub fn calc_damage(input : @model.DamageCalcInput) -> @model.DamageCalcResult {
     }
     let v_min = cumulative[0]
     let v_max = cumulative[15]
-    let v_ko = calc_ko_text(cumulative, def_hp)
+    let v_ko = calc_ko_text(
+      cumulative,
+      def_hp,
+      first_hit_survives=holds_focus_sash && hits_count == 1,
+    )
     variants.push({
       probability: prob,
       hits,
@@ -849,8 +854,16 @@ fn immune_result(def_hp : Int) -> @model.DamageCalcResult {
 }
 
 ///|
-fn calc_ko_text(damages : FixedArray[Int], def_hp : Int) -> String {
-  for n = 1; n < 5; n = n + 1 {
+/// `first_hit_survives`: きあいのタスキ (ITEMINFO_SYN_275「ＨＰ満タンの時 一撃で
+/// ひんしになる技のダメージを受けると ＨＰを１残して耐える」)。残った HP1 は 2 発目で
+/// 倒れ、その乱数は n = 2 の判定がすでに数えるので、1 発の判定だけを飛ばす。
+fn calc_ko_text(
+  damages : FixedArray[Int],
+  def_hp : Int,
+  first_hit_survives? : Bool = false,
+) -> String {
+  let first_n = if first_hit_survives { 2 } else { 1 }
+  for n = first_n; n < 5; n = n + 1 {
     let mut ko_count = 0
     for i = 0; i < 16; i = i + 1 {
       if damages[i] * n >= def_hp {

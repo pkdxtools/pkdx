@@ -689,6 +689,39 @@ fn run_select_shard_cmd(ctx : @admiral.Context) -> Unit {
 }
 
 ///|
+/// 持ち物の名前を champions.db の items で確かめ、最初に見つかった無い名前のエラー文を
+/// 返す。select はこれまで DB 無しで動いていたので、champions.db が見つからないときは
+/// 確かめずに stderr へ 1 行だけ書いて進める。
+fn check_select_items(raw : String) -> String? {
+  let refs = @payoff.select_item_refs(raw)
+  if refs.length() == 0 {
+    return None
+  }
+  let champions_path = match resolve_db_path() {
+    Ok(p) => resolve_champions_db_path_from(p)
+    Err(_) => ""
+  }
+  if champions_path.length() == 0 || !@db.file_exists(champions_path) {
+    pkdx_eprintln(
+      @db.to_c_bytes(
+        "Warning: champions.db が見つからないので、持ち物の名前を確かめずに計算します",
+      ),
+    )
+    return None
+  }
+  with_db(version=@model.Champions, fn(db) {
+    for r in refs {
+      let (place, name) = r
+      match @db.check_champions_item(db, place, name, champions_path) {
+        Err(e) => return Some(e)
+        Ok(_) => ()
+      }
+    }
+    None
+  })
+}
+
+///|
 fn run_select_cmd(ctx : @admiral.Context) -> Unit {
   let mode = ctx_str(ctx, "progress")
   let log_every = ctx_int(ctx, "progress-every")
@@ -733,6 +766,13 @@ fn run_select_cmd(ctx : @admiral.Context) -> Unit {
     }
   }
   let raw = read_stdin_json()
+  match check_select_items(raw) {
+    Some(msg) => {
+      exit_error(msg)
+      return
+    }
+    None => ()
+  }
   // Open the L2 damage cache once so the SwitchingGame DP inside
   // `run_select` can reuse 16-roll results from previous nash sessions.
   // Failure to open is non-fatal — we just fall back to L1-only behavior.

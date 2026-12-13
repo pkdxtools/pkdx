@@ -1561,6 +1561,42 @@ fn parse_double_move_targets(
 }
 
 ///|
+/// `pkdx select` が champions.db の items で名前を確かめる持ち物。`stat_system` が
+/// champions (既定) のときだけ、`team` / `opponent` の各体の空でない `item` を
+/// (`team[i].item` の形の場所, 名前) で返す。形の誤りはここでは見ず、空を返して
+/// `run_select` のエラーに任せる。
+pub fn select_item_refs(input_json : String) -> Array[(String, String)] {
+  let out : Array[(String, String)] = []
+  let root = @json.parse(input_json) catch { _ => return out }
+  let obj = match root {
+    Object(m) => m
+    _ => return out
+  }
+  match obj.get("stat_system") {
+    Some(String("champions" | "Champions")) | None => ()
+    _ => return out
+  }
+  for side in ["team", "opponent"] {
+    let members = match obj.get(side) {
+      Some(Array(a)) => a
+      _ => continue
+    }
+    for i, member in members {
+      match member {
+        Object(m) =>
+          match m.get("item") {
+            Some(String(name)) if name.length() > 0 =>
+              out.push((side + "[" + i.to_string() + "].item", name))
+            _ => ()
+          }
+        _ => ()
+      }
+    }
+  }
+  out
+}
+
+///|
 /// Parse `stat_system` field: `"champions"` (default) or `"standard"`.
 fn parse_stat_system_field(s : String) -> @model.StatSystem raise NashCliError {
   match s {

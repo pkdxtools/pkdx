@@ -83,6 +83,9 @@ pub extend HealingEffect with Hash::{hash, hash_combine}
 ///   self-target and opponent-target entries mix freely; the payoff layer
 ///   routes each entry by its `target` field. Empty for damaging-only moves
 ///   that have no rank side effects.
+///   On a damaging move (`power > 0`) an opponent-target entry (`target = 1`) is an
+///   additional effect (Showdown `secondary`): ちからずく, りんぷん, and a hit that
+///   removes no HP drop it (`opp_drop_secondary_gated`). The user-target entries stay.
 /// - `status_effect` — optional `(StatusKind, chance%)` pair. Two uses share
 ///   the field, and the chance means something different for each:
 ///   - pure status moves (鬼火 = `Some((BurnKind, 100))`, どくどく, ねむりごな等):

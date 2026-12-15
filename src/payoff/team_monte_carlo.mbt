@@ -933,6 +933,8 @@ fn team_apply_post_hit(
   extra_live? : Int = 0,
   rng? : @random.Rand? = None,
   attacker_locked? : Array[String] = [],
+  // この命中で相手の HP が減った量 (`before - res_hp`)。0 なら相手への確定能力低下 (追加効果) は付かない。
+  hp_lost? : Int = 1,
 ) -> Unit {
   let before_atk = stage_snapshot(herb_live, attacker_ranks)
   let before_def = stage_snapshot(herb_live, defender_ranks)
@@ -1007,11 +1009,18 @@ fn team_apply_post_hit(
   // メガ後は書き戻した種族のタイプ。フラワーベール以外は
   // ability_blocks_opp_stat_drop が type を読まない。
   let defender_mon = defender_team[defender_active].pokemon
+  // 相手への確定能力低下は追加効果: ちからずく / りんぷん / HP 減少なしで落とす (DP と同じ SSoT)。
+  let opp_drop_mv = opp_drop_secondary_gated(
+    mv,
+    hp_lost,
+    attacker_ability,
+    defender_ability,
+  )
   apply_stat_effects(
     attacker_ranks,
     defender_ranks,
     opp_alive,
-    mv,
+    opp_drop_mv,
     attacker_ability~,
     defender_ability~,
     defender_type1=defender_mon.type1,
@@ -3225,7 +3234,7 @@ pub fn team_rollout(
                 own_hps, own_active, own_ranks, own_must_recharge, own_status, own_wish_turns,
                 own, opp_hps, opp_active, opp_ranks, opp_leech_seeded, opp, opp_megaed,
                 weather_state, weather_turns_state, field_state, field_turns_state,
-                mv_own, res_eff, immune=res_immune,
+                mv_own, res_eff, immune=res_immune, hp_lost=before - res_hp,
                 defender_flash_fire=opp_flash_fire,
                 defender_status=opp_status,
                 herb_live~,
@@ -3501,7 +3510,7 @@ pub fn team_rollout(
                 opp_hps, opp_active, opp_ranks, opp_must_recharge, opp_status, opp_wish_turns,
                 opp, own_hps, own_active, own_ranks, own_leech_seeded, own, own_megaed,
                 weather_state, weather_turns_state, field_state, field_turns_state,
-                mv_opp, res_eff, immune=res_immune,
+                mv_opp, res_eff, immune=res_immune, hp_lost=before - res_hp,
                 defender_flash_fire=own_flash_fire,
                 defender_status=own_status,
                 herb_live~,
@@ -3743,7 +3752,7 @@ pub fn team_rollout(
                 opp_hps, opp_active, opp_ranks, opp_must_recharge, opp_status, opp_wish_turns,
                 opp, own_hps, own_active, own_ranks, own_leech_seeded, own, own_megaed,
                 weather_state, weather_turns_state, field_state, field_turns_state,
-                mv_opp, res_eff, immune=res_immune,
+                mv_opp, res_eff, immune=res_immune, hp_lost=before - res_hp,
                 defender_flash_fire=own_flash_fire,
                 defender_status=own_status,
                 herb_live~,
@@ -4017,7 +4026,7 @@ pub fn team_rollout(
                 own_hps, own_active, own_ranks, own_must_recharge, own_status, own_wish_turns,
                 own, opp_hps, opp_active, opp_ranks, opp_leech_seeded, opp, opp_megaed,
                 weather_state, weather_turns_state, field_state, field_turns_state,
-                mv_own, res_eff, immune=res_immune,
+                mv_own, res_eff, immune=res_immune, hp_lost=before - res_hp,
                 defender_flash_fire=opp_flash_fire,
                 defender_status=opp_status,
                 herb_live~,
@@ -4221,7 +4230,7 @@ pub fn team_rollout(
               own_hps, own_active, own_ranks, own_must_recharge, own_status, own_wish_turns,
               own, opp_hps, opp_active, opp_ranks, opp_leech_seeded, opp, opp_megaed,
               weather_state, weather_turns_state, field_state, field_turns_state,
-              mv_own, res_eff, immune=res_immune,
+              mv_own, res_eff, immune=res_immune, hp_lost=before - res_hp,
               defender_flash_fire=opp_flash_fire,
                 defender_status=opp_status,
               herb_live~,
@@ -4424,7 +4433,7 @@ pub fn team_rollout(
               opp_hps, opp_active, opp_ranks, opp_must_recharge, opp_status, opp_wish_turns,
               opp, own_hps, own_active, own_ranks, own_leech_seeded, own, own_megaed,
               weather_state, weather_turns_state, field_state, field_turns_state,
-              mv_opp, res_eff, immune=res_immune,
+              mv_opp, res_eff, immune=res_immune, hp_lost=before - res_hp,
               defender_flash_fire=own_flash_fire,
                 defender_status=own_status,
               herb_live~,

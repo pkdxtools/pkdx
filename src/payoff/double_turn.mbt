@@ -1334,7 +1334,7 @@ fn eval_actor_move(
   }
   match move_of_actor(actor, my, opp) {
     Some(mv) =>
-      if mv.self_ko && damp_blocks(state, my, opp) {
+      if damp_stops_move(mv, state, my, opp) {
         return turn_after(
           cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )

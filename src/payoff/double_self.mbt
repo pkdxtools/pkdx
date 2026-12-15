@@ -14,8 +14,9 @@
 ///
 /// 1 体への順は、ダメージ、吸収、状態異常、対象が尽きたあと反動、
 /// 自分への変化回復、自滅。自滅は外したとき・守られたとき・タイプ無効でも
-/// 使用者を瀕死にする。しめりけが生きている場にいれば技自体を出さない
-/// （ダメージも自滅も無い）。
+/// 使用者を瀕死にする。しめりけが生きている場にいれば攻撃技の自滅（じばく・だいばくはつ）は
+/// 技自体を出さない（ダメージも自滅も無い）。変化技の自滅（おきみやげ）は しめりけ では止めない
+/// （Showdown の しめりけ は explosion / mindblown / mistyexplosion / selfdestruct、いずれも攻撃技）。
 /// いしあたま / マジックガードは割合反動だけを止める。`apply_recoil` 自体は
 /// 変えない（シングルの出力を変えない）。最大 HP 反動とわるあがきはここでは
 /// 扱わない。
@@ -41,6 +42,19 @@ fn damp_blocks(state : DoubleFieldHp, my : Array[Combatant], opp : Array[Combata
     }
   }
   blocked
+}
+
+///|
+/// しめりけが生きている場で、この技を出さないか。しめりけは攻撃技の自滅 (じばく・だいばくはつ) だけを
+/// 止める。変化技の自滅 (おきみやげ) は止めない (Showdown: しめりけ は攻撃技の自爆 id だけを拒否する)。
+/// 既存データに変化技の self_ko は無いので、この条件の変更は攻撃技の出力を変えない。
+fn damp_stops_move(
+  mv : @model.Move,
+  state : DoubleFieldHp,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Bool {
+  mv.self_ko && mv.category != @model.Status && damp_blocks(state, my, opp)
 }
 
 ///|

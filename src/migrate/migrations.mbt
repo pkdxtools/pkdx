@@ -22,6 +22,7 @@
 ///   - 022:   pokedex.db ターゲット (こんらん確率 confusion_chance 列 + 行 m022)
 ///   - 023:   pokedex.db ターゲット (確率つき能力変化 chance_stats_json 列 + 行 m023)
 ///   - 024:   pokedex.db ターゲット (ダメージ技の確定能力変化 stat_effects_json 行 m024)
+///   - 025:   pokedex.db ターゲット (変化技の確定能力変化 stat_effects_json / priority / self_ko 行 m025)
 /// 007 → 014 で番号が飛んでいるのは「pokedex / champions の番号空間を
 /// 共有しつつ、ファイルとしては別 DB を触る」設計を採っているため。新規
 /// pokedex.db migration を追加するときは `migrations_champions()` 末尾より
@@ -46,6 +47,7 @@ pub fn migrations_pokedex() -> Array[Migration] {
     { name: "022_move_meta_confusion", run: run_022 },
     { name: "023_move_meta_chance_stat", run: run_023 },
     { name: "024_move_meta_damage_stat", run: run_024 },
+    { name: "025_move_meta_status_stat", run: run_025 },
   ]
 }
 

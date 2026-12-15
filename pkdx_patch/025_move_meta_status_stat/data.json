@@ -1,0 +1,18 @@
+[
+  {"name": "いとをはく", "stat_effects": "[[4,-2,1]]", "priority": 0, "self_ko": 0},
+  {"name": "わたほうし", "stat_effects": "[[4,-2,1]]", "priority": 0, "self_ko": 0},
+  {"name": "いばる", "stat_effects": "[[0,2,1]]", "priority": 0, "self_ko": 0},
+  {"name": "おだてる", "stat_effects": "[[2,1,1]]", "priority": 0, "self_ko": 0},
+  {"name": "おきみやげ", "stat_effects": "[[0,-2,1],[2,-2,1]]", "priority": 0, "self_ko": 1},
+  {"name": "フェザーダンス", "stat_effects": "[[0,-2,1]]", "priority": 0, "self_ko": 0},
+  {"name": "うそなき", "stat_effects": "[[3,-2,1]]", "priority": 0, "self_ko": 0},
+  {"name": "コスモパワー", "stat_effects": "[[1,1,0],[3,1,0]]", "priority": 0, "self_ko": 0},
+  {"name": "ギアチェンジ", "stat_effects": "[[0,1,0],[4,2,0]]", "priority": 0, "self_ko": 0},
+  {"name": "かいでんぱ", "stat_effects": "[[2,-2,1]]", "priority": 0, "self_ko": 0},
+  {"name": "つぶらなひとみ", "stat_effects": "[[0,-1,1]]", "priority": 1, "self_ko": 0},
+  {"name": "デコレーション", "stat_effects": "[[0,2,1],[2,2,1]]", "priority": 0, "self_ko": 0},
+  {"name": "たてこもる", "stat_effects": "[[1,2,0]]", "priority": 0, "self_ko": 0},
+  {"name": "ハバネロエキス", "stat_effects": "[[1,-2,1],[0,2,1]]", "priority": 0, "self_ko": 0},
+  {"name": "ドわすれ", "stat_effects": "[[3,2,0]]", "priority": 0, "self_ko": 0},
+  {"name": "とける", "stat_effects": "[[1,2,0]]", "priority": 0, "self_ko": 0}
+]

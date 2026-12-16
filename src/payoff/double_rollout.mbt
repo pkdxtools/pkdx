@@ -1005,7 +1005,7 @@ fn resolve_actor_sampled(
   }
   match move_of_actor(actor, my, opp) {
     Some(mv) =>
-      if mv.self_ko && damp_blocks(state, my, opp) {
+      if damp_stops_move(mv, state, my, opp) {
         return
       }
     None => ()

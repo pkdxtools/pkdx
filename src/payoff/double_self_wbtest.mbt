@@ -221,6 +221,49 @@ test "explosion hits the ally and damp blocks the whole move" {
 }
 
 ///|
+/// 変化技の自滅 (おきみやげ: 使用者が ひんし) は しめりけ が居ても止まらない。Showdown の しめりけ は
+/// 攻撃技の自爆 id (explosion / mindblown / mistyexplosion / selfdestruct) だけを拒否するため。
+/// 攻撃技の じばく / だいばくはつ は上のテストどおり止まる。
+test "memento-style self-KO status move is not stopped by damp; the user faints" {
+  let memento = mk_move(
+    "おきみやげ",
+    "あく",
+    @model.Status,
+    0,
+    accuracy=100,
+    stat_effects=[
+      @model.StatEffect::{ stat: 0, delta: -2, target: 1 },
+      @model.StatEffect::{ stat: 2, delta: -2, target: 1 },
+    ],
+    self_ko=true,
+  )
+  let user = dst_mon("User", "あく", 200, 180, 90, 40, 90, 180, memento)
+  let damp = dst_mon(
+    "Damp", "みず", 300, 40, 90, 40, 90, 20, dst_splash(), ability="しめりけ",
+  )
+  let foe = dst_mon("Foe", "ノーマル", 300, 40, 80, 40, 80, 10, dst_splash())
+  let foe2 = dst_mon("Foe2", "ノーマル", 300, 40, 80, 40, 80, 9, dst_splash())
+  let dead = dst_dead()
+  let mine = [[0], [7], [7], [7]]
+  let theirs = [[7], [7], [7], [7]]
+  let cache = new_double_eval()
+  let (_, my_hp, opp_hp) = scripted_value_and_hp(
+    cache,
+    [user, damp, dead, dead],
+    [foe, foe2, dead, dead],
+    mine,
+    theirs,
+    Some(@doubles.Use(0)),
+    Some(@doubles.Use(0)),
+    Some(@doubles.Use(0)),
+    Some(@doubles.Use(0)),
+  )
+  assert_true(my_hp[0] == 0)
+  assert_true(my_hp[1] == 300)
+  assert_true(opp_hp[0] == 300 && opp_hp[1] == 300)
+}
+
+///|
 test "liquid ooze reverses one target, and spread drain is per target" {
   let drain = mk_move(
     "ギガドレイン",

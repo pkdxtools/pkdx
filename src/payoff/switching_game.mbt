@@ -1668,6 +1668,9 @@ fn apply_damage_variants_fanout(
       let extra : Array[(Double, SwitchingGameState)] = []
       for leaf in sub0 {
         let (p0, s0) = leaf
+        // 確率つき能力変化のゲートは、この命中で相手の HP が減ったか (ばけのかわ の chip を含む)。
+        // MC の `hp_lost` と同じ量で、`opp_drop_secondary_gated` と状態異常のゲートに揃える。
+        // `dmg_for_effects` (chip を除く) を渡すと、剥がれ時の chip だけの命中で抽選が落ちる。
         let more = maybe_apply_v130_fanout(
           s0,
           attacker_is_me,
@@ -1676,7 +1679,7 @@ fn apply_damage_variants_fanout(
           attacker_team,
           defender_team,
           attacker_move,
-          dmg_for_effects,
+          actual_dmg,
         )
         for leaf2 in more {
           let (p1, s1) = leaf2

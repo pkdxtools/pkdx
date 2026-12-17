@@ -213,3 +213,15 @@ test "chance stat gate DP: りんぷんの相手には確率低下が付かな�
   let mass = mcg_dp_spd_mass(mimikyu, true, "")
   assert_true(mass.abs() < 1.0e-12)
 }
+
+///|
+/// DP の守り: 相手が先に まもる を使うと、後から来た シャドーボール は守りに防がれ、HP も減らず、
+/// 確率低下の抽選にも入らない。陽性対照として、同じ速さで まもる を使わない相手には 0.2 で付く。
+/// 守りは相手が先に動くように、相手の素早さを上げる (ここでは 300 > 攻撃側 200)。
+test "chance stat gate DP: 相手のまもるで防がれた命中では確率低下が付かない" {
+  let protect = sgd_move("まもる", power=0, category=@model.Status, type_="ノーマル")
+  let prot_mon = sgd_mimikyu(ability="", spe=300, mv=protect)
+  let plain = sgd_mimikyu(ability="", spe=300)
+  assert_true((mcg_dp_spd_mass(plain, true, "") - 0.2).abs() < 1.0e-12)
+  assert_true(mcg_dp_spd_mass(prot_mon, true, "").abs() < 1.0e-12)
+}

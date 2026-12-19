@@ -1,6 +1,6 @@
 ///|
 /// ダブルの 1 ターン評価。シングルの `SwitchingGameState` / `transition_with_cache`
-/// / `build_input_with_ranks` は使わない。
+/// は使わない。ダメージは `build_input_with_ranks` を使い、両側の段階を読む。
 ///
 /// 解決順: 交代を先に行い、その後に技を優先度の高い順、同優先度は素早さの速い順。
 /// 優先度はターン開始時の `effective_priority`（いたずらごころ / はやてのつばさ）。
@@ -13,7 +13,8 @@
 /// 値は状態ではなく終端値の平均。
 ///
 /// ダメージは `build_input_with_ranks` の結果に `is_double: true` だけを足して
-/// `calc_damage` し、16 ロールと連続技 variant はシングルと同じ
+/// `calc_damage` し（攻撃側の段階は `stage_for_move`、防御側の段階は目標スロットの
+/// 体について `def_stage_for_move`）、16 ロールと連続技 variant はシングルと同じ
 /// `weighted_mean_floor` で 1 つの整数にする。命中は `accuracy/100` でその整数を
 /// 入れる枝と 0 の枝に分け、終端値を確率で平均する（ダメージに命中率を掛けて
 /// から 1 回引くのではない）。
@@ -194,6 +195,9 @@ priv struct DoubleMeanKey {
   mv_acc : Int
   mv_pri : Int
   atk_stage : Int
+  // 防御側の段階（物理は防御、特殊は特防、`def_stage_for_move`）。0 固定だと
+  // 防御側ランクの違う平均を同じキーに載せてしまう。
+  def_stage : Int
   atk_burn : Int
   // もらいび状態。0 は未発動。発動中の炎技と未発動を同じ平均に載せない。
   atk_flash : Int
@@ -594,6 +598,7 @@ fn mean_cache_key(
   def : Combatant,
   mv : @model.Move,
   stage : Int,
+  def_stage : Int,
   atk_burn : Int,
   atk_flash : Int,
   crit : Int,
@@ -650,6 +655,7 @@ fn mean_cache_key(
     mv_acc: mv.accuracy,
     mv_pri: mv.priority,
     atk_stage: stage,
+    def_stage,
     atk_burn,
     atk_flash,
     crit,
@@ -666,6 +672,7 @@ fn double_hit_parts(
   def : Combatant,
   mv : @model.Move,
   stage : Int,
+  def_stage : Int,
   atk_burn : Bool,
   weather? : @model.Weather = @model.Weather::None,
   field? : @model.Field = @model.Field::None,
@@ -675,7 +682,7 @@ fn double_hit_parts(
     return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0 }
   }
   let input = {
-    ..build_input_with_ranks(atk, def, mv, stage, 0, weather~, field~),
+    ..build_input_with_ranks(atk, def, mv, stage, def_stage, weather~, field~),
     is_double: true,
   }
   let r = @damage.calc_damage(input)
@@ -722,8 +729,9 @@ fn double_move_mean(
   mv : @model.Move,
   stage? : Int = 0,
   atk_burn? : Bool = false,
+  def_stage? : Int = 0,
 ) -> Int {
-  double_hit_parts(atk, def, mv, stage, atk_burn).dmg
+  double_hit_parts(atk, def, mv, stage, def_stage, atk_burn).dmg
 }
 
 ///|
@@ -738,17 +746,18 @@ fn cached_hit(
   def : Combatant,
   mv : @model.Move,
   stage : Int,
+  def_stage : Int,
   atk_burn : Bool,
   atk_flash? : Int = 0,
   crit? : Int = -1,
 ) -> DoubleCachedHit {
   let key = mean_cache_key(
-    atk, def, mv, stage, burn_bit(atk_burn), atk_flash, crit,
+    atk, def, mv, stage, def_stage, burn_bit(atk_burn), atk_flash, crit,
   )
   match cache.dmg.get(key) {
     Some(v) => v
     None => {
-      let v = double_hit_parts(atk, def, mv, stage, atk_burn, crit~)
+      let v = double_hit_parts(atk, def, mv, stage, def_stage, atk_burn, crit~)
       cache.dmg[key] = v
       v
     }
@@ -761,12 +770,13 @@ fn cached_move_mean(
   atk : Combatant,
   def : Combatant,
   mv : @model.Move,
-  stage? : Int = 0,
+  stage : Int,
+  def_stage : Int,
   atk_burn? : Bool = false,
   atk_flash? : Int = 0,
   crit? : Int = -1,
 ) -> Int {
-  cached_hit(cache, atk, def, mv, stage, atk_burn, atk_flash~, crit~).dmg
+  cached_hit(cache, atk, def, mv, stage, def_stage, atk_burn, atk_flash~, crit~).dmg
 }
 
 ///|
@@ -775,10 +785,11 @@ fn cached_secondary_p(
   atk : Combatant,
   def : Combatant,
   mv : @model.Move,
-  stage? : Int = 0,
+  stage : Int,
+  def_stage : Int,
   atk_burn? : Bool = false,
 ) -> Double {
-  cached_hit(cache, atk, def, mv, stage, atk_burn).status_p
+  cached_hit(cache, atk, def, mv, stage, def_stage, atk_burn).status_p
 }
 
 ///|
@@ -791,16 +802,17 @@ fn parts_for(
   def : Combatant,
   mv : @model.Move,
   stage : Int,
+  def_stage : Int,
   atk_burn : Bool,
   atk_slot? : Int = -1,
   crit? : Int = -1,
 ) -> DoubleCachedHit {
   let (atk2, bit) = flash_calc_attacker(state, atk, mv, atk_slot)
   if state.board_live == 0 {
-    cached_hit(cache, atk2, def, mv, stage, atk_burn, atk_flash=bit, crit~)
+    cached_hit(cache, atk2, def, mv, stage, def_stage, atk_burn, atk_flash=bit, crit~)
   } else {
     board_cached_hit(
-      cache, atk2, def, mv, stage, atk_burn, state.weather, state.field,
+      cache, atk2, def, mv, stage, def_stage, atk_burn, state.weather, state.field,
       atk_flash=bit, crit~,
     )
   }
@@ -964,19 +976,22 @@ fn apply_hit(
     boosted,
   )
   let stage = stage_for_move(boosted, read_ranks(s, slot_index(origin)))
+  let def_stage = def_stage_for_move(boosted, atk, def, read_ranks(s, slot_index(target)))
   let burned = is_burned(status_at(s, origin))
   let atk_slot = slot_index(origin)
   let crit = double_attack_crit(s, atk_slot, atk, def, boosted, slot_index(target))
   match double_guard_hit(s, actor, target, mv, atk.ability) {
     GuardThrough => {
       let dmg = parts_for(
-        cache, s, atk, def, boosted, stage, burned, atk_slot~, crit~,
+        cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~,
       ).dmg
       inflict(s, target, dmg)
     }
     GuardQuarter => {
       let dmg = @damage.round5(
-        parts_for(cache, s, atk, def, boosted, stage, burned, atk_slot~, crit~).dmg,
+        parts_for(
+          cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~,
+        ).dmg,
         1024,
       )
       inflict(s, target, dmg)
@@ -1106,10 +1121,12 @@ fn land_and_continue(
     mv
   }
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
+  let def_stage = def_stage_for_move(boosted, atk, def, read_ranks(state, slot_index(target)))
   let burned = is_burned(status_at(state, origin))
   let secondary_p = if mv.power > 0 {
     parts_for(
-      cache, state, atk, def, boosted, stage, burned, atk_slot=slot_index(origin),
+      cache, state, atk, def, boosted, stage, def_stage, burned,
+      atk_slot=slot_index(origin),
     ).status_p
   } else {
     1.0

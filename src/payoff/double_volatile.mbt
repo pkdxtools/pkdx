@@ -356,9 +356,11 @@ fn confusion_apply_p(
       mv
     }
     let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
+    let def_stage = def_stage_for_move(boosted, atk, def, read_ranks(state, slot_index(target)))
     let burned = is_burned(status_at(state, origin))
     let p = parts_for(
-      cache, state, atk, def, boosted, stage, burned, atk_slot=slot_index(origin),
+      cache, state, atk, def, boosted, stage, def_stage, burned,
+      atk_slot=slot_index(origin),
     ).confusion_p
     if p <= 0.0 {
       0.0

@@ -257,6 +257,7 @@ fn slot_move_inert(
   flash_lit : Int,
   crit_boost : Int,
   foe_poisoned : Array[Bool],
+  foe_ranks : Array[Array[Int]],
 ) -> Bool {
   if mv.self_ko ||
     breaks_guard(mv.name) ||
@@ -277,7 +278,7 @@ fn slot_move_inert(
   foe_only_code(code) &&
   max_vs(
     cache, view, mv, foes, ranks, weather~, field~, flash_lit~, crit_boost~,
-    foe_poisoned~,
+    foe_poisoned~, foe_ranks~,
   ) ==
   0
 }

@@ -265,6 +265,7 @@ fn slot_score(
     dfn,
     mv_hit,
     stage_for_move(mv, read_ranks(state, slot_index(actor))),
+    def_stage_for_move(mv, atk, dfn, read_ranks(state, slot_index(slot))),
     false,
     atk_slot=slot_index(actor),
     crit=double_attack_crit(
@@ -853,10 +854,12 @@ fn rollout_land(
     mv
   }
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
+  let def_stage = def_stage_for_move(boosted, atk, def, read_ranks(state, slot_index(target)))
   let burned = is_burned(status_at(state, origin))
   let secondary_p = if mv.power > 0 {
     parts_for(
-      cache, state, atk, def, boosted, stage, burned, atk_slot=slot_index(origin),
+      cache, state, atk, def, boosted, stage, def_stage, burned,
+      atk_slot=slot_index(origin),
     ).status_p
   } else {
     1.0

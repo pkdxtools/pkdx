@@ -160,6 +160,54 @@ fn stage_for_move(mv : @model.Move, ranks : Array[Int]) -> Int {
 }
 
 ///|
+/// 防御側の段階。ダメージ計算が防御値に掛ける段階と同じ stat を選ぶ。
+/// 物理・ボディプレス・サイコショック系は防御 (B)、特殊は特防 (D)。
+/// シェルアームズだけはエンジンと同じく基礎実数の比較
+/// (`resolve_stat_resolution`) で物理 / 特殊を決める。攻撃側の段階
+/// `stage_for_move` は従来どおり Move.category で決める（既知の残り）。
+fn def_stage_for_move(
+  mv : @model.Move,
+  atk : Combatant,
+  dfn : Combatant,
+  ranks : Array[Int],
+) -> Int {
+  if ranks.length() < 5 {
+    return 0
+  }
+  let ri = if mv.name == "シェルアームズ" {
+    let sr = @damage.resolve_stat_resolution(
+      mv,
+      atk_atk=atk.pokemon.atk,
+      atk_spa=atk.pokemon.spa,
+      def_def=dfn.pokemon.def_,
+      def_spd=dfn.pokemon.spd,
+      atk_ability="",
+      def_ability="",
+      critical=false,
+    )
+    if sr.def_stat_kind == @model.StatIndex::Def {
+      1
+    } else {
+      3
+    }
+  } else {
+    let (_, idx) = attack_defense_stat_indices(mv)
+    if idx == 2 {
+      1
+    } else if idx == 4 {
+      3
+    } else {
+      -1
+    }
+  }
+  if ri < 0 {
+    0
+  } else {
+    ranks[ri]
+  }
+}
+
+///|
 fn mon_at(
   state : DoubleFieldHp,
   idx : Int,

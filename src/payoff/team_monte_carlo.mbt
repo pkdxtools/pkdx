@@ -1043,6 +1043,7 @@ fn team_apply_post_hit(
       defender_ability,
       opp_alive,
       herb_live,
+      hp_lost,
       rng,
     )
   }

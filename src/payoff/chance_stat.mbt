@@ -293,6 +293,9 @@ fn maybe_apply_conversion(
 ///|
 ///|
 /// MC の追加効果。`extra_live = 0` のときは呼ばない。
+/// 確率つきの抽選は、ダメージ技がこの命中で HP を 1 でも減らしたときだけ行う (DP の
+/// `maybe_apply_chance_stat_fanout` と同じ `lost <= 0` のゲート。抽選も乱数も消費しない)。
+/// `hp_lost` は相手の HP 減少量 (ばけのかわ の chip を含む、`opp_drop_secondary_gated` と同じ量)。
 fn apply_mc_v130(
   attacker_team : Array[Combatant],
   attacker_active : Int,
@@ -309,6 +312,7 @@ fn apply_mc_v130(
   defender_ability : String,
   opp_alive : Bool,
   herb_live : Int,
+  hp_lost : Int,
   rng : @random.Rand?,
 ) -> Unit {
   if mv.name == "テクスチャー" &&
@@ -327,7 +331,9 @@ fn apply_mc_v130(
     (None, _) => ()
     (_, None) => ()
     (Some((chance, tgt, pairs)), Some(r)) => {
+      // HP を減らさなかったダメージ技は抽選しない (DP と同じゲート。先頭で止めて乱数を消費しない)。
       if chance <= 0 ||
+        (mv.power > 0 && hp_lost <= 0) ||
         ability_strips_secondaries(attacker_ability) ||
         r.int(limit=100) >= chance {
         return

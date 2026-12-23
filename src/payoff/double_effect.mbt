@@ -484,9 +484,11 @@ fn flinch_p_now(
     mv
   }
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
+  let def_stage = def_stage_for_move(boosted, atk, def, read_ranks(state, slot_index(target)))
   let burned = is_burned(status_at(state, origin))
   let p = parts_for(
-    cache, state, atk, def, boosted, stage, burned, atk_slot=slot_index(origin),
+    cache, state, atk, def, boosted, stage, def_stage, burned,
+    atk_slot=slot_index(origin),
   ).flinch_p
   if p <= 0.0 {
     0.0
@@ -599,10 +601,11 @@ fn land_with_effects(
     mv
   }
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
+  let def_stage = def_stage_for_move(boosted, atk, def, read_ranks(state, slot_index(target)))
   let burned = is_burned(status_at(state, origin))
   let secondary_p = if mv.power > 0 {
     cached_secondary_p(
-      cache, atk, def, boosted, stage=stage, atk_burn=burned,
+      cache, atk, def, boosted, stage, def_stage, atk_burn=burned,
     )
   } else {
     1.0
@@ -660,10 +663,11 @@ fn rollout_connected_effects(
     mv
   }
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
+  let def_stage = def_stage_for_move(boosted, atk, def, read_ranks(state, slot_index(target)))
   let burned = is_burned(status_at(state, origin))
   let secondary_p = if mv.power > 0 {
     cached_secondary_p(
-      cache, atk, def, boosted, stage=stage, atk_burn=burned,
+      cache, atk, def, boosted, stage, def_stage, atk_burn=burned,
     )
   } else {
     1.0

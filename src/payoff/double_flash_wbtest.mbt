@@ -206,9 +206,9 @@ test "もらいび: たいあたりは状態が付いてもダメージが変わ
   let foe = de_mon("Foe", "ノーマル", 300, 40, 80, 40, 80, 40, de_splash())
   let state = fresh_field(de_four(holder, dg_dead(), dg_dead(), dg_dead()), dg_side(foe))
   let cache = new_double_eval()
-  let off = parts_for(cache, state, holder, foe, tackle, 0, false, atk_slot=0).dmg
+  let off = parts_for(cache, state, holder, foe, tackle, 0, 0, false, atk_slot=0).dmg
   state.flash = with_flag(state.flash, 0, true)
-  let on = parts_for(cache, state, holder, foe, tackle, 0, false, atk_slot=0).dmg
+  let on = parts_for(cache, state, holder, foe, tackle, 0, 0, false, atk_slot=0).dmg
   assert_true(off == on)
   assert_true(off == double_move_mean(holder, foe, tackle))
 }
@@ -220,16 +220,16 @@ test "もらいび: 炎の平均キャッシュは発動と未発動が混ざら
   let foe = de_mon("Foe", "くさ", 400, 40, 80, 40, 80, 40, de_splash())
   let state = fresh_field(de_four(holder, dg_dead(), dg_dead(), dg_dead()), dg_side(foe))
   let cache = new_double_eval()
-  let off = parts_for(cache, state, holder, foe, fire, 0, false, atk_slot=0).dmg
+  let off = parts_for(cache, state, holder, foe, fire, 0, 0, false, atk_slot=0).dmg
   state.flash = with_flag(0, 0, true)
-  let on = parts_for(cache, state, holder, foe, fire, 0, false, atk_slot=0).dmg
+  let on = parts_for(cache, state, holder, foe, fire, 0, 0, false, atk_slot=0).dmg
   assert_true(on > off)
   assert_true(off == dff_unlit_mean(holder, foe, fire))
   assert_true(on == dff_lit_mean(holder, foe, fire))
   let cache2 = new_double_eval()
-  let on2 = parts_for(cache2, state, holder, foe, fire, 0, false, atk_slot=0).dmg
+  let on2 = parts_for(cache2, state, holder, foe, fire, 0, 0, false, atk_slot=0).dmg
   state.flash = 0
-  let off2 = parts_for(cache2, state, holder, foe, fire, 0, false, atk_slot=0).dmg
+  let off2 = parts_for(cache2, state, holder, foe, fire, 0, 0, false, atk_slot=0).dmg
   assert_true(on2 == on)
   assert_true(off2 == off)
 }
@@ -243,7 +243,7 @@ test "もらいびがいない平均はフラグを見ない" {
   assert_true(state.flash_live == 0)
   state.flash = with_flag(0, 0, true)
   let cache = new_double_eval()
-  let dmg = parts_for(cache, state, plain, foe, fire, 0, false, atk_slot=0).dmg
+  let dmg = parts_for(cache, state, plain, foe, fire, 0, 0, false, atk_slot=0).dmg
   assert_true(dmg == double_move_mean(plain, foe, fire))
 }
 

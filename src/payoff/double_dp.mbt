@@ -325,6 +325,54 @@ fn living_battle_mons(
 }
 
 ///|
+/// `living_battle_mons` と同じ側・同じ順で、生きている各体の段階 [A, B, C, D, S]。
+/// 段階は体がいまスロットにいるときだけ持つ（交代のたびに 0 へ戻る）。
+fn living_battle_ranks(
+  state : DoubleFieldHp,
+  is_me : Bool,
+  hps : Array[Int],
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Array[Array[Int]] {
+  let squad = if is_me { my } else { opp }
+  let out : Array[Array[Int]] = []
+  let n = if hps.length() < squad.length() { hps.length() } else { squad.length() }
+  for i in 0..<n {
+    if hps[i] > 0 {
+      out.push(squad_ranks_on_side(state, is_me, i))
+    }
+  }
+  out
+}
+
+///|
+/// 側 `is_me` の squad 番号 `squad` の体が今いるスロットの段階。いなければ全 0。
+fn squad_ranks_on_side(
+  state : DoubleFieldHp,
+  is_me : Bool,
+  squad : Int,
+) -> Array[Int] {
+  let base = if is_me { 0 } else { 2 }
+  for j in 0..<2 {
+    let idx = base + j
+    if idx < state.pos.length() && state.pos[idx] == squad {
+      return read_ranks(state, idx)
+    }
+  }
+  [0, 0, 0, 0, 0]
+}
+
+///|
+/// 生きている体の並び `xs` の k 番目の段階。範囲外は空（防御側の段階は 0 扱い）。
+fn ranks_at_or_empty(xs : Array[Array[Int]], k : Int) -> Array[Int] {
+  if k >= 0 && k < xs.length() {
+    xs[k]
+  } else {
+    []
+  }
+}
+
+///|
 fn copy_pos(s : DoubleFieldHp) -> Array[Int] {
   copy_hp_row(s.pos)
 }
@@ -454,6 +502,7 @@ fn prune_mean(
   flash_lit? : Int = -1,
   crit_boost? : Int = 0,
   foe_poisoned? : Bool = false,
+  dfn_ranks? : Array[Int] = [],
 ) -> Int {
   let (atk2, foe2, bit) = if flash_lit < 0 {
     (atk, foe, 0)
@@ -476,12 +525,13 @@ fn prune_mean(
   let crit = double_crit_key(
     atk2, foe2, mv, crit_boost, foe_poisoned,
   )
+  let def_stage = def_stage_for_move(mv, atk2, foe2, dfn_ranks)
   if weather == @model.Weather::None && field == @model.Field::None {
-    cached_move_mean(cache, atk2, foe2, mv, stage=stage, atk_flash=bit, crit~)
+    cached_move_mean(cache, atk2, foe2, mv, stage, def_stage, atk_flash=bit, crit~)
   } else {
     board_cached_hit(
-      cache, atk2, foe2, mv, stage, false, weather, field, atk_flash=bit,
-      crit~,
+      cache, atk2, foe2, mv, stage, def_stage, false, weather, field,
+      atk_flash=bit, crit~,
     ).dmg
   }
 }
@@ -498,6 +548,7 @@ fn max_vs(
   flash_lit? : Int = -1,
   crit_boost? : Int = 0,
   foe_poisoned? : Array[Bool] = [],
+  foe_ranks? : Array[Array[Int]] = [],
 ) -> Int {
   let stage = stage_for_move(mv, ranks)
   let mut best = 0
@@ -505,6 +556,7 @@ fn max_vs(
     let d = prune_mean(
       cache, atk, foes[k], mv, stage, weather, field, flash_lit~,
       crit_boost~, foe_poisoned=flag_at_or_false(foe_poisoned, k),
+      dfn_ranks=ranks_at_or_empty(foe_ranks, k),
     )
     if d > best {
       best = d
@@ -529,6 +581,8 @@ fn damages_cover(
   crit_boost? : Int = 0,
   foe_poisoned? : Array[Bool] = [],
   ally_poisoned? : Array[Bool] = [],
+  foe_ranks? : Array[Array[Int]] = [],
+  ally_ranks? : Array[Array[Int]] = [],
 ) -> Int {
   let sa = stage_for_move(a, ranks)
   let sb = stage_for_move(b, ranks)
@@ -536,13 +590,14 @@ fn damages_cover(
   for k in 0..<foes.length() {
     let foe = foes[k]
     let fp = flag_at_or_false(foe_poisoned, k)
+    let fr = ranks_at_or_empty(foe_ranks, k)
     let da = prune_mean(
       cache, atk, foe, a, sa, weather, field, flash_lit~,
-      crit_boost~, foe_poisoned=fp,
+      crit_boost~, foe_poisoned=fp, dfn_ranks=fr,
     )
     let db = prune_mean(
       cache, atk, foe, b, sb, weather, field, flash_lit~,
-      crit_boost~, foe_poisoned=fp,
+      crit_boost~, foe_poisoned=fp, dfn_ranks=fr,
     )
     if da < db {
       return -1
@@ -555,13 +610,14 @@ fn damages_cover(
     for k in 0..<allies.length() {
       let ally = allies[k]
       let ap = flag_at_or_false(ally_poisoned, k)
+      let ar = ranks_at_or_empty(ally_ranks, k)
       let da = prune_mean(
         cache, atk, ally, a, sa, weather, field, flash_lit~,
-        crit_boost~, foe_poisoned=ap,
+        crit_boost~, foe_poisoned=ap, dfn_ranks=ar,
       )
       let db = prune_mean(
         cache, atk, ally, b, sb, weather, field, flash_lit~,
-        crit_boost~, foe_poisoned=ap,
+        crit_boost~, foe_poisoned=ap, dfn_ranks=ar,
       )
       if da > db {
         return -1
@@ -630,6 +686,8 @@ fn prune_slot_actions(
   crit_boost? : Int = 0,
   foe_poisoned? : Array[Bool] = [],
   ally_poisoned? : Array[Bool] = [],
+  foe_ranks? : Array[Array[Int]] = [],
+  ally_ranks? : Array[Array[Int]] = [],
 ) -> Array[@doubles.DoubleAction] {
   let n = actions.length()
   if n == 0 {
@@ -660,6 +718,7 @@ fn prune_slot_actions(
               flash_lit,
               crit_boost,
               foe_poisoned,
+              foe_ranks,
             )
           }
         }
@@ -757,7 +816,7 @@ fn prune_slot_actions(
                   let rel = damages_cover(
                     cache, view_i, mk, mi, foes, allies, true, ranks, weather~,
                     field~, flash_lit~, crit_boost~, foe_poisoned~,
-                    ally_poisoned~,
+                    ally_poisoned~, foe_ranks~, ally_ranks~,
                   )
                   let same = same_status_effect(mk, mi)
                   let covered = prune_effects_cover(
@@ -896,6 +955,17 @@ fn prune_one_slot(
   } else {
     living_battle_mons(state, false, state.opp_hp, my, opp)
   }
+  // 防御側の段階は選んだ時点の盤面の値（foes / allies と同じ側・同じ順）。
+  let foe_ranks = if is_me {
+    living_battle_ranks(state, false, state.opp_hp, my, opp)
+  } else {
+    living_battle_ranks(state, true, state.my_hp, my, opp)
+  }
+  let ally_ranks = if is_me {
+    living_battle_ranks(state, true, state.my_hp, my, opp)
+  } else {
+    living_battle_ranks(state, false, state.opp_hp, my, opp)
+  }
   let flash_lit = if state.flash_live == 0 {
     -1
   } else {
@@ -927,6 +997,8 @@ fn prune_one_slot(
       crit_boost~,
       foe_poisoned~,
       ally_poisoned~,
+      foe_ranks~,
+      ally_ranks~,
     )
   } else {
     prune_slot_actions(
@@ -944,6 +1016,8 @@ fn prune_one_slot(
       crit_boost~,
       foe_poisoned~,
       ally_poisoned~,
+      foe_ranks~,
+      ally_ranks~,
     )
   }
 }

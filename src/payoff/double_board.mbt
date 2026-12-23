@@ -357,6 +357,7 @@ fn board_cached_hit(
   def : Combatant,
   mv : @model.Move,
   stage : Int,
+  def_stage : Int,
   atk_burn : Bool,
   weather : @model.Weather,
   field : @model.Field,
@@ -365,7 +366,7 @@ fn board_cached_hit(
 ) -> DoubleCachedHit {
   let key : DoubleBoardKey = {
     base: mean_cache_key(
-      atk, def, mv, stage, burn_bit(atk_burn), atk_flash, crit,
+      atk, def, mv, stage, def_stage, burn_bit(atk_burn), atk_flash, crit,
     ),
     weather: weather_code(weather),
     field: field_code(field),
@@ -374,7 +375,7 @@ fn board_cached_hit(
     Some(v) => v
     None => {
       let v = double_hit_parts(
-        atk, def, mv, stage, atk_burn, weather~, field~, crit~,
+        atk, def, mv, stage, def_stage, atk_burn, weather~, field~, crit~,
       )
       cache.board[key] = v
       v

@@ -42,7 +42,7 @@ test "ダブル しろいハーブ: インファイトの自己ダウンを戻�
     Some(@doubles.Use(0)),
     None,
   )
-  @debug.assert_eq(read_ranks(field, 0), [0, 0, 0, 0, 0])
+  @debug.assert_eq(read_ranks(field, 0), [0, 0, 0, 0, 0, 0, 0])
   @debug.assert_eq(item_used(field, true, 0), true)
   @debug.assert_eq(field.herb_live, 1)
 }
@@ -59,11 +59,11 @@ test "ダブル しろいハーブ: 登場時いかくの攻撃低下を戻し�
     "Foe", "ノーマル", 200, 100, 80, 40, 80, 90, splash, ability="いかく",
   )
   let field = fresh_field(de_pair(me, dst_dead()), de_pair(foe, dst_dead()))
-  @debug.assert_eq(read_ranks(field, 0), [0, 0, 0, 0, 0])
+  @debug.assert_eq(read_ranks(field, 0), [0, 0, 0, 0, 0, 0, 0])
   @debug.assert_eq(item_used(field, true, 0), true)
   let plain = de_mon("Plain", "ノーマル", 200, 100, 80, 40, 80, 80, splash)
   let dropped = fresh_field(de_pair(plain, dst_dead()), de_pair(foe, dst_dead()))
-  @debug.assert_eq(read_ranks(dropped, 0), [-1, 0, 0, 0, 0])
+  @debug.assert_eq(read_ranks(dropped, 0), [-1, 0, 0, 0, 0, 0, 0])
 }
 
 ///|
@@ -94,10 +94,10 @@ test "ダブル ものまねハーブ: 相手のとおぼえをコピーし、�
     Some(@doubles.Use(0)),
     Some(@doubles.Use(0)),
   )
-  @debug.assert_eq(read_ranks(field, 0), [1, 0, 0, 0, 0])
-  @debug.assert_eq(read_ranks(field, 1), [0, 0, 0, 0, 0])
-  @debug.assert_eq(read_ranks(field, 2), [1, 0, 0, 0, 0])
-  @debug.assert_eq(read_ranks(field, 3), [0, 0, 0, 0, 0])
+  @debug.assert_eq(read_ranks(field, 0), [1, 0, 0, 0, 0, 0, 0])
+  @debug.assert_eq(read_ranks(field, 1), [0, 0, 0, 0, 0, 0, 0])
+  @debug.assert_eq(read_ranks(field, 2), [1, 0, 0, 0, 0, 0, 0])
+  @debug.assert_eq(read_ranks(field, 3), [0, 0, 0, 0, 0, 0, 0])
   @debug.assert_eq(item_used(field, false, 0), true)
   @debug.assert_eq(item_used(field, true, 1), false)
   let (_, next) = de_cont(
@@ -111,8 +111,8 @@ test "ダブル ものまねハーブ: 相手のとおぼえをコピーし、�
     Some(@doubles.Use(0)),
     Some(@doubles.Use(0)),
   )
-  @debug.assert_eq(read_ranks(next, 0), [2, 0, 0, 0, 0])
-  @debug.assert_eq(read_ranks(next, 2), [1, 0, 0, 0, 0])
+  @debug.assert_eq(read_ranks(next, 0), [2, 0, 0, 0, 0, 0, 0])
+  @debug.assert_eq(read_ranks(next, 2), [1, 0, 0, 0, 0, 0, 0])
 }
 
 ///|
@@ -137,6 +137,6 @@ test "ダブル ものまねハーブ: あまのじゃくは相手の上昇を�
     Some(@doubles.Use(0)),
     None,
   )
-  @debug.assert_eq(read_ranks(field, 2), [-2, 0, 0, 0, 0])
+  @debug.assert_eq(read_ranks(field, 2), [-2, 0, 0, 0, 0, 0, 0])
   @debug.assert_eq(item_used(field, false, 0), true)
 }

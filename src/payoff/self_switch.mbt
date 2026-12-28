@@ -107,11 +107,7 @@ fn apply_self_switch_after_hit(
     }
     clear_traced_slot(my_traced, active)
     apply_regenerator_switch_out(my_team, active, state.my_megaed, my_hps)
-    for k in 0..<5 {
-      if k < my_ranks.length() {
-        my_ranks[k] = 0
-      }
-    }
+    reset_rank_array(my_ranks)
     my_active = bench
     my_confusion = 0
     my_perish = 0
@@ -159,11 +155,7 @@ fn apply_self_switch_after_hit(
     }
     clear_traced_slot(opp_traced, active)
     apply_regenerator_switch_out(opp_team, active, state.opp_megaed, opp_hps)
-    for k in 0..<5 {
-      if k < opp_ranks.length() {
-        opp_ranks[k] = 0
-      }
-    }
+    reset_rank_array(opp_ranks)
     opp_active = bench
     opp_confusion = 0
     opp_perish = 0

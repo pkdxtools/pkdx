@@ -30,8 +30,9 @@
 /// フラワーベールは本文が「味方のくさタイプ」なので、ダブルでは場の味方の
 /// フラワーベールも見る。シングルの関数は変えない。
 ///
-/// ランクはスロットの `[A, B, C, D, S]`。交代で 0 に戻してからいかくを掛ける。
-/// メモキーは 5 段階を 1 整数にパックし、未処理の登場フラグも入れる。
+/// ランクはスロットの `[A, B, C, D, S, Acc, Eva]`。交代で 0 に戻してからいかくを掛ける。
+/// メモキーは 7 段階を 1 整数にパックし、未処理の登場フラグも入れる。
+/// 命中・回避の効果はダブルには入れない。
 ///
 /// ひらいしんとよびみずの引きつけは下の `strike_with_draw`。
 /// よびみずは `drain_live = 0` のとき名前もタイプも見ない。
@@ -70,7 +71,7 @@ fn slot_of_index(i : Int) -> @doubles.DoubleSlot {
 
 ///|
 fn field_rank(state : DoubleFieldHp, slot_i : Int, stat : Int) -> Int {
-  let i = slot_i * 5 + stat
+  let i = slot_i * RANK_LEN + stat
   if slot_i < 0 || stat < 0 || i >= state.ranks.length() {
     0
   } else {
@@ -80,7 +81,7 @@ fn field_rank(state : DoubleFieldHp, slot_i : Int, stat : Int) -> Int {
 
 ///|
 fn set_rank(state : DoubleFieldHp, slot_i : Int, stat : Int, v : Int) -> Unit {
-  let i = slot_i * 5 + stat
+  let i = slot_i * RANK_LEN + stat
   if slot_i >= 0 && stat >= 0 && i < state.ranks.length() {
     state.ranks[i] = v
   }
@@ -88,8 +89,8 @@ fn set_rank(state : DoubleFieldHp, slot_i : Int, stat : Int, v : Int) -> Unit {
 
 ///|
 fn read_ranks(state : DoubleFieldHp, slot_i : Int) -> Array[Int] {
-  let out = Array::make(5, 0)
-  for k in 0..<5 {
+  let out = Array::make(RANK_LEN, 0)
+  for k in 0..<RANK_LEN {
     out[k] = field_rank(state, slot_i, k)
   }
   out
@@ -97,7 +98,7 @@ fn read_ranks(state : DoubleFieldHp, slot_i : Int) -> Array[Int] {
 
 ///|
 fn write_ranks(state : DoubleFieldHp, slot_i : Int, ranks : Array[Int]) -> Unit {
-  let n = if ranks.length() < 5 { ranks.length() } else { 5 }
+  let n = if ranks.length() < RANK_LEN { ranks.length() } else { RANK_LEN }
   for k in 0..<n {
     set_rank(state, slot_i, k, ranks[k])
   }
@@ -105,16 +106,16 @@ fn write_ranks(state : DoubleFieldHp, slot_i : Int, ranks : Array[Int]) -> Unit 
 
 ///|
 fn zero_slot_ranks(state : DoubleFieldHp, slot_i : Int) -> Unit {
-  for k in 0..<5 {
+  for k in 0..<RANK_LEN {
     set_rank(state, slot_i, k, 0)
   }
 }
 
 ///|
-/// `-6..+6` を 4 bit ずつ。0 段は 6。5 段階で 20 bit に収まる。
+/// `-6..+6` を 4 bit ずつ。0 段は 6。7 段階（A B C D S Acc Eva）で 28 bit に収まる。
 fn pack_slot_ranks(state : DoubleFieldHp, slot_i : Int) -> Int {
   let mut p = 0
-  for k in 0..<5 {
+  for k in 0..<RANK_LEN {
     let r = field_rank(state, slot_i, k)
     let u = if r < -6 {
       0
@@ -135,7 +136,8 @@ fn spe_rank_at(state : DoubleFieldHp, slot : @doubles.DoubleSlot) -> Int {
 
 ///|
 /// `attack_defense_stat_indices` は HABCDS（1=A .. 4=D）。ランク配列は
-/// `[A, B, C, D, S]`。ボディプレスは B、特殊技は C を使う。
+/// `[A, B, C, D, S, Acc, Eva]`。ボディプレスは B、特殊技は C を使う。
+/// 命中と回避はダブルのダメージ段階には使わない。
 fn stage_for_move(mv : @model.Move, ranks : Array[Int]) -> Int {
   if ranks.length() < 5 {
     return 0

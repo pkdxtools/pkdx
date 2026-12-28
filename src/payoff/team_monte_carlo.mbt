@@ -514,7 +514,7 @@ fn greedy_team_action(
   if my_hps[active] <= 0 {
     let mut best = alive_slots[0]
     let mut best_score = -1.0
-    let zero_ranks = [0, 0, 0, 0, 0]
+    let zero_ranks = zero_ranks7()
     let opp_locked = locked_of(opp_protean_locked, opp_active)
     for s in alive_slots {
       let score = best_expected_damage(
@@ -687,7 +687,7 @@ fn greedy_team_action(
     let stay_value = stay_raw / opp_hp_denom
     let mut best_switch = -1
     let mut best_switch_value = 0.0
-    let zero_ranks = [0, 0, 0, 0, 0]
+    let zero_ranks = zero_ranks7()
     for s in alive_slots {
       if !can_switch || s == active {
         continue
@@ -838,7 +838,7 @@ fn greedy_team_action(
     opp_hp_denom
   let mut best_switch = -1
   let mut best_switch_value = 0.0
-  let zero_ranks = [0, 0, 0, 0, 0]
+  let zero_ranks = zero_ranks7()
   for s in alive_slots {
     if !can_switch || s == active {
       continue
@@ -1093,6 +1093,17 @@ fn team_apply_post_hit(
     opp_drop_mv,
     attacker_ability~,
     defender_ability~,
+    defender_type1=defender_mon.type1,
+    defender_type2=defender_mon.type2,
+  )
+  apply_acc_eva_effects(
+    attacker_ranks,
+    defender_ranks,
+    opp_alive,
+    mv,
+    attacker_ability,
+    defender_ability,
+    hp_lost,
     defender_type1=defender_mon.type1,
     defender_type2=defender_mon.type2,
   )
@@ -1729,6 +1740,8 @@ fn mc_attempt_accuracy(
   field? : @model.Field = @model.Field::None,
   two_turn_lock? : Int = -999,
   move_index? : Int = -1,
+  attacker_ranks? : Array[Int] = [],
+  defender_ranks? : Array[Int] = [],
 ) -> Int {
   // 既定 -999 は従来の呼び出し。溜めターンだけ命中判定をしない。
   if two_turn_lock != -999 &&
@@ -1757,7 +1770,7 @@ fn mc_attempt_accuracy(
     status_move_fails_on_foe(atk_eff, mv, def_eff, weather, field=field) {
     100
   } else {
-    mv.accuracy
+    accuracy_with_ranks(mv.accuracy, attacker_ranks, defender_ranks)
   }
 }
 
@@ -2437,8 +2450,8 @@ pub fn team_rollout(
   for i in 0..<opp.length() {
     opp_hps[i] = combatant_max_hp(opp[i])
   }
-  let own_ranks = [0, 0, 0, 0, 0]
-  let opp_ranks = [0, 0, 0, 0, 0]
+  let own_ranks = zero_ranks7()
+  let opp_ranks = zero_ranks7()
   let herb_live = roster_stat_herb_live(own_in, opp_in)
   let v130 = roster_v130_flags(own_in, opp_in)
   let hp_live = v130.hp
@@ -2916,6 +2929,8 @@ pub fn team_rollout(
                 field=field_state[0],
                 two_turn_lock=own_two_buf[0],
                 move_index=mi,
+                attacker_ranks=own_ranks,
+                defender_ranks=if opp_switches { zero_ranks7() } else { opp_ranks },
               )
             } else if own_confusion > 0 {
               let (st, acts, missed, next, self_hit) = mc_resolve_confused(
@@ -2932,6 +2947,8 @@ pub fn team_rollout(
                   field=field_state[0],
                   two_turn_lock=own_two_buf[0],
                   move_index=mi,
+                  attacker_ranks=own_ranks,
+                  defender_ranks=if opp_switches { zero_ranks7() } else { opp_ranks },
                 ),
                 own_thaws,
                 own_confusion,
@@ -2960,6 +2977,8 @@ pub fn team_rollout(
                   field=field_state[0],
                   two_turn_lock=own_two_buf[0],
                   move_index=mi,
+                  attacker_ranks=own_ranks,
+                  defender_ranks=if opp_switches { zero_ranks7() } else { opp_ranks },
                 ),
                 rng,
                 thaws_user=own_thaws,
@@ -2986,6 +3005,8 @@ pub fn team_rollout(
                 field=field_state[0],
                 two_turn_lock=opp_two_buf[0],
                 move_index=mi,
+                attacker_ranks=opp_ranks,
+                defender_ranks=if own_switches { zero_ranks7() } else { own_ranks },
               )
             } else if opp_confusion > 0 {
               let (st, acts, missed, next, self_hit) = mc_resolve_confused(
@@ -3002,6 +3023,8 @@ pub fn team_rollout(
                   field=field_state[0],
                   two_turn_lock=opp_two_buf[0],
                   move_index=mi,
+                  attacker_ranks=opp_ranks,
+                  defender_ranks=if own_switches { zero_ranks7() } else { own_ranks },
                 ),
                 opp_thaws,
                 opp_confusion,
@@ -3030,6 +3053,8 @@ pub fn team_rollout(
                   field=field_state[0],
                   two_turn_lock=opp_two_buf[0],
                   move_index=mi,
+                  attacker_ranks=opp_ranks,
+                  defender_ranks=if own_switches { zero_ranks7() } else { own_ranks },
                 ),
                 rng,
                 thaws_user=opp_thaws,

@@ -8,6 +8,8 @@
 /// - 2: Special Attack (C)
 /// - 3: Special Defense (D)
 /// - 4: Speed (S)
+/// - 5: Accuracy (Acc)
+/// - 6: Evasion (Eva)
 
 ///|
 /// Clamp a stat rank delta-sum into the payoff layer's reduced range

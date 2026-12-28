@@ -27,9 +27,9 @@
 /// switch), and turn
 /// counter. Used as a `HashMap` key for the memoized `value` recursion.
 ///
-/// `my_ranks` / `opp_ranks` have length 5: `[A, B, C, D, S]` (see
+/// `my_ranks` / `opp_ranks` have length 7: `[A, B, C, D, S, Acc, Eva]` (see
 /// `move_meta.mbt` for the index convention). They track only the currently-
-/// active Pokemon; a `Switch` action resets them to `[0, 0, 0, 0, 0]`.
+/// active Pokemon; a `Switch` action resets them to `[0, 0, 0, 0, 0, 0, 0]`.
 pub(all) struct SwitchingGameState {
   my_active : Int
   opp_active : Int
@@ -465,7 +465,7 @@ pub fn new_stats_with_progress(
 ///|
 /// Fresh zero-rank vector for a newly switched-in Pokemon.
 fn zero_ranks() -> Array[Int] {
-  [0, 0, 0, 0, 0]
+  zero_ranks7()
 }
 
 ///|
@@ -1892,6 +1892,17 @@ fn with_post_hit_effects(
     defender_type1~,
     defender_type2~,
   )
+  apply_acc_eva_effects(
+    attacker_ranks,
+    defender_ranks,
+    opp_alive,
+    mv,
+    attacker_ability,
+    defender_stat_seen,
+    dmg,
+    defender_type1~,
+    defender_type2~,
+  )
   apply_recoil(attacker_hps, attacker_active, mv, dmg)
   // 回復技 (HealingEffect) は self_ko の **手前** で適用する。本家挙動と
   // 整合: じばく + healing 等の組合せは現状ゲーム内で存在しないが、ある
@@ -2940,6 +2951,17 @@ pub fn resolve_post_hit_effects(
     mv,
     attacker_ability~,
     defender_ability~,
+    defender_type1~,
+    defender_type2~,
+  )
+  apply_acc_eva_effects(
+    attacker_ranks,
+    defender_ranks,
+    opp_alive,
+    mv,
+    attacker_ability,
+    defender_ability,
+    dmg,
     defender_type1~,
     defender_type2~,
   )

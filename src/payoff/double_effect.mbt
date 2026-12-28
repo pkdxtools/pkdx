@@ -369,7 +369,7 @@ fn apply_self_stats(
       let before = rank_before(state, idx)
       let mon = battle_mon(state, actor.is_me, actor.squad, my, opp)
       let ranks = read_ranks(state, idx)
-      let dummy = Array::make(5, 0)
+      let dummy = Array::make(RANK_LEN, 0)
       apply_stat_effects(
         ranks,
         dummy,

@@ -370,7 +370,7 @@ fn squad_ranks_on_side(
       return read_ranks(state, idx)
     }
   }
-  [0, 0, 0, 0, 0]
+  zero_ranks7()
 }
 
 ///|

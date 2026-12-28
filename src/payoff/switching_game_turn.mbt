@@ -1721,10 +1721,8 @@ pub fn transition_with_cache(
       my_active_new = i
       opp_active_new = j
       // Ranks reset on switch-in. Mega state is slot-scoped so it survives.
-      for k in 0..<5 {
-        my_ranks_new[k] = 0
-        opp_ranks_new[k] = 0
-      }
+      reset_rank_array(my_ranks_new)
+      reset_rank_array(opp_ranks_new)
       if state.stat_herb_live != 0 {
         before_my_entry = my_ranks_new.copy()
         before_opp_entry = opp_ranks_new.copy()
@@ -1830,9 +1828,7 @@ pub fn transition_with_cache(
     }
     (Switch(i), UseMove(mj)) => {
       my_active_new = i
-      for k in 0..<5 {
-        my_ranks_new[k] = 0
-      }
+      reset_rank_array(my_ranks_new)
       if state.stat_herb_live != 0 {
         before_my_entry = my_ranks_new.copy()
         before_opp_entry = opp_ranks_new.copy()
@@ -1892,9 +1888,7 @@ pub fn transition_with_cache(
     }
     (UseMove(mi), Switch(j)) => {
       opp_active_new = j
-      for k in 0..<5 {
-        opp_ranks_new[k] = 0
-      }
+      reset_rank_array(opp_ranks_new)
       if state.stat_herb_live != 0 {
         before_my_entry = my_ranks_new.copy()
         before_opp_entry = opp_ranks_new.copy()
@@ -2667,7 +2661,16 @@ fn attempt_accuracy(
   if skips {
     100
   } else {
-    action_accuracy(action, attacker_active, attacker_team)
+    let base = action_accuracy(action, attacker_active, attacker_team)
+    let atk_ranks = if attacker_is_me { state.my_ranks } else { state.opp_ranks }
+    let def_ranks = if defender_switch_slot >= 0 {
+      zero_ranks()
+    } else if attacker_is_me {
+      state.opp_ranks
+    } else {
+      state.my_ranks
+    }
+    accuracy_with_ranks(base, atk_ranks, def_ranks)
   }
 }
 
@@ -3432,9 +3435,7 @@ fn partial_act_outcomes(
   match (me_is_actor, core) {
     (true, Switch(i)) => {
       my_active = i
-      for k in 0..<5 {
-        my_ranks[k] = 0
-      }
+      reset_rank_array(my_ranks)
       if state.stat_herb_live != 0 {
         before_my_entry = my_ranks.copy()
         before_opp_entry = opp_ranks.copy()
@@ -3479,9 +3480,7 @@ fn partial_act_outcomes(
     }
     (false, Switch(j)) => {
       opp_active = j
-      for k in 0..<5 {
-        opp_ranks[k] = 0
-      }
+      reset_rank_array(opp_ranks)
       if state.stat_herb_live != 0 {
         before_my_entry = my_ranks.copy()
         before_opp_entry = opp_ranks.copy()

@@ -542,8 +542,8 @@ fn exchange_ints(xs : Array[Int], i : Int, j : Int) -> Unit {
 
 ///|
 fn exchange_ranks(state : DoubleFieldHp, i : Int, j : Int) -> Unit {
-  for k in 0..<5 {
-    exchange_ints(state.ranks, i * 5 + k, j * 5 + k)
+  for k in 0..<RANK_LEN {
+    exchange_ints(state.ranks, i * RANK_LEN + k, j * RANK_LEN + k)
   }
 }
 

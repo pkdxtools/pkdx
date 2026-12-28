@@ -1747,7 +1747,7 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     endure: guard_zeros(4),
     sw_stall: guard_zeros(4),
     sw_held: guard_zeros(4),
-    ranks: guard_zeros(20),
+    ranks: guard_zeros(28),
     crit: guard_zeros(4),
     recharge: 0,
     recharge_next: 0,

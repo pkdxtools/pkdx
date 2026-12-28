@@ -237,6 +237,8 @@ fn finish_double_self(
   my : Array[Combatant],
   opp : Array[Combatant],
 ) -> Unit {
+  let hit = state.recharge_hit
+  state.recharge_hit = 0
   if state.effect_live != 0 {
     apply_self_stats(state, actor, dealt, landed, my, opp)
   }
@@ -255,6 +257,9 @@ fn finish_double_self(
       }
       if mv.self_ko {
         set_hp(state, origin, 0)
+      }
+      if hit != 0 && hp_at(state, origin) > 0 {
+        recharge_mark_next(state, actor.is_me, actor.squad)
       }
     }
   }

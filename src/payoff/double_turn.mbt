@@ -141,6 +141,12 @@ priv struct DoubleFieldHp {
   // 急所の揮発ブースト（場のスロット 0..3、ランクと同じ添字）。きあいだめ = 2、
   // ドラゴンエール = 1 か 2（隣接の味方が受け手）。交代で出ていく側は 0 に戻す。
   crit : Array[Int]
+  // 反動待ちの squad bit（double_recharge.mbt）。`recharge` は今のターン行動不可、
+  // `recharge_next` は今のターンに命中した分（ターン末に `recharge` へ移す）。
+  mut recharge : Int
+  mut recharge_next : Int
+  // 今のターン中に、反動技が無効でなく守られずに命中したか（使用者が生存していれば付く）。
+  mut recharge_hit : Int
 }
 
 ///|
@@ -214,6 +220,8 @@ priv struct DoubleCachedHit {
   status_p : Double
   flinch_p : Double
   confusion_p : Double
+  // タイプ・特性で無効（`calc_damage` の `is_immune`）。反動待ちは無効な命中で付かない。
+  immune : Bool
 }
 
 ///|
@@ -267,6 +275,9 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     sw_held: copy_hp_row(s.sw_held),
     ranks: copy_hp_row(s.ranks),
     crit: copy_hp_row(s.crit),
+    recharge: s.recharge,
+    recharge_next: s.recharge_next,
+    recharge_hit: s.recharge_hit,
     entered: copy_hp_row(s.entered),
     follow: copy_hp_row(s.follow),
     rage: copy_hp_row(s.rage),
@@ -382,6 +393,7 @@ fn set_hp(s : DoubleFieldHp, slot : @doubles.DoubleSlot, hp : Int) -> Unit {
   }
   if next <= 0 {
     clear_draw_slot(s, slot)
+    recharge_clear_squad(s, slot_is_mine(slot), squad)
   }
 }
 
@@ -536,6 +548,9 @@ fn mon_cache_key(c : Combatant, targets : Array[Int]) -> String {
       m.priority.to_string() +
       ":" +
       t.to_string()
+    if m.recharge {
+      s = s + "!"
+    }
   }
   match c.mega_form {
     None => ()
@@ -684,7 +699,7 @@ fn double_hit_parts(
   wall? : @model.Wall = @model.Wall::NoWall,
 ) -> DoubleCachedHit {
   if mv.category == @model.Status || mv.power <= 0 {
-    return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0 }
+    return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0, immune: false }
   }
   let input = {
     ..build_input_with_ranks(atk, def, mv, stage, def_stage, weather~, field~, wall~),
@@ -692,7 +707,7 @@ fn double_hit_parts(
   }
   let r = @damage.calc_damage(input)
   if r.is_immune {
-    return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0 }
+    return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0, immune: true }
   }
   // 急所: シングルの `compute_damage_variants` と同じ混合 (ヒットごと・variant ごと)。
   // 急所なし (`crit = -1`、`PKDX_NO_CRIT=1`) は従来の式のまま。確率は急所に
@@ -724,6 +739,7 @@ fn double_hit_parts(
     status_p: marginal_status_p(r, chance),
     flinch_p,
     confusion_p,
+    immune: false,
   }
 }
 
@@ -945,13 +961,13 @@ fn apply_hit(
   target : @doubles.DoubleSlot,
   my : Array[Combatant],
   opp : Array[Combatant],
-) -> Unit {
+) -> Bool {
   if hp_at(s, target) <= 0 {
-    return
+    return false
   }
   let atk = battle_mon(s, actor.is_me, actor.squad, my, opp)
   if actor.move_idx < 0 || actor.move_idx >= atk.moves.length() {
-    return
+    return false
   }
   let mv0 = atk.moves[actor.move_idx]
   let origin = live_slot(s, actor)
@@ -989,21 +1005,23 @@ fn apply_hit(
   let wall = hit_wall(s, origin, target, boosted, atk.ability)
   match double_guard_hit(s, actor, target, mv, atk.ability) {
     GuardThrough => {
-      let dmg = parts_for(
+      let hit = parts_for(
         cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~, wall~,
-      ).dmg
-      inflict(s, target, dmg)
+      )
+      inflict(s, target, hit.dmg)
+      !hit.immune
     }
     GuardQuarter => {
-      let dmg = @damage.round5(
-        parts_for(
-          cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~, wall~,
-        ).dmg,
-        1024,
+      let hit = parts_for(
+        cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~, wall~,
       )
-      inflict(s, target, dmg)
+      inflict(s, target, @damage.round5(hit.dmg, 1024))
+      !hit.immune
     }
-    GuardBlock(kind) => apply_spiky_chip(s, actor, atk, mv, kind)
+    GuardBlock(kind) => {
+      apply_spiky_chip(s, actor, atk, mv, kind)
+      false
+    }
   }
 }
 
@@ -1090,7 +1108,7 @@ fn land_and_continue(
     return next(state, dealt, landed)
   }
   let before = hp_at(state, target)
-  apply_hit(cache, state, actor, target, my, opp)
+  let connected = apply_hit(cache, state, actor, target, my, opp)
   match double_guard_hit(state, actor, target, mv, atk.ability) {
     GuardBlock(_) => return next(state, dealt, landed)
     _ => ()
@@ -1103,6 +1121,9 @@ fn land_and_continue(
   if flash_nullifies(state, actor, target, my, opp) {
     light_flash(state, target)
     return next(state, dealt, landed)
+  }
+  if connected && mv.recharge {
+    state.recharge_hit = 1
   }
   on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)
@@ -1728,6 +1749,9 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     sw_held: guard_zeros(4),
     ranks: guard_zeros(20),
     crit: guard_zeros(4),
+    recharge: 0,
+    recharge_next: 0,
+    recharge_hit: 0,
     entered: guard_zeros(4),
     follow: Array::make(2, -1),
     rage: Array::make(2, -1),

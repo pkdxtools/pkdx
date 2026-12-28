@@ -553,7 +553,8 @@ fn choose_side(
   let ids = bench_squads(state, is_me)
   let occ = bench_occupants(state, is_me, ids)
   let left_squad = state.pos[slot_index(left_slot)]
-  let (left0, left_greedy) = if hp_at(state, left_slot) <= 0 {
+  let (left0, left_greedy) = if hp_at(state, left_slot) <= 0 ||
+    recharge_locked(state, is_me, left_squad) {
     (None, false)
   } else {
     pick_slot_action(
@@ -581,7 +582,8 @@ fn choose_side(
     _ => ()
   }
   let right_squad = state.pos[slot_index(right_slot)]
-  let (right0, right_greedy) = if hp_at(state, right_slot) <= 0 {
+  let (right0, right_greedy) = if hp_at(state, right_slot) <= 0 ||
+    recharge_locked(state, is_me, right_squad) {
     (None, false)
   } else {
     pick_slot_action(
@@ -817,7 +819,7 @@ fn rollout_land(
     return (0, false)
   }
   let before = hp_at(state, target)
-  apply_hit(cache, state, actor, target, my, opp)
+  let connected = apply_hit(cache, state, actor, target, my, opp)
   match double_guard_hit(state, actor, target, mv, atk.ability) {
     GuardBlock(_) => return (0, false)
     _ => ()
@@ -830,6 +832,9 @@ fn rollout_land(
   if flash_nullifies(state, actor, target, my, opp) {
     light_flash(state, target)
     return (0, false)
+  }
+  if connected && mv.recharge {
+    state.recharge_hit = 1
   }
   on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)

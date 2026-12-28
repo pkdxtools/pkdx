@@ -407,6 +407,7 @@ fn apply_double_eot(
   if state.screen_live != 0 {
     tick_double_screens(state)
   }
+  recharge_roll_over(state)
 }
 
 ///|

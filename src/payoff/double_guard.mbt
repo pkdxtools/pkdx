@@ -166,6 +166,7 @@ fn set_slot_squad(s : DoubleFieldHp, idx : Int, squad : Int) -> Unit {
   clear_double_crit_slot(s, idx)
   clear_bind_on_leave(s, idx, s.pos[idx])
   clear_type_on_leave(s, idx)
+  clear_recharge_on_leave(s, idx, s.pos[idx])
   reset_status_on_switch_out(s, idx, s.pos[idx])
   s.pos[idx] = squad
   zero_slot_ranks(s, idx)

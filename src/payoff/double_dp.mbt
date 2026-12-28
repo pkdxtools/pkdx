@@ -110,6 +110,8 @@ priv struct DoubleDpKey {
   // 後続の攻撃の急所率が変わるため、メモ化キーに入れる。
   cr : Int
   sc : Int
+  // 反動待ちの squad bit (`recharge_key`)。反動待ちの有無で後続のできることが変わる。
+  rc : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -195,6 +197,7 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     ff: s.flash,
     cr: pack_crit_boosts(s),
     sc: pack_screens(s),
+    rc: recharge_key(s),
     turns,
   }
 }
@@ -218,6 +221,9 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     sw_held: copy_hp_row(s.sw_held),
     ranks: copy_hp_row(s.ranks),
     crit: copy_hp_row(s.crit),
+    recharge: s.recharge,
+    recharge_next: s.recharge_next,
+    recharge_hit: s.recharge_hit,
     entered: copy_hp_row(s.entered),
     follow: copy_hp_row(s.follow),
     rage: copy_hp_row(s.rage),
@@ -265,6 +271,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
       clear_volatile_on_leave(next, i, at_or0(s.pos, i))
       clear_bind_on_leave(next, i, at_or0(s.pos, i))
       clear_type_on_leave(next, i)
+      clear_recharge_on_leave(next, i, at_or0(s.pos, i))
       zero_slot_ranks(next, i)
       if i < next.entered.length() {
         next.entered[i] = 1
@@ -709,6 +716,7 @@ fn prune_slot_actions(
   }
   let drop = Array::make(n, false)
   let inert = Array::make(n, false)
+  let locks = Array::make(n, false)
   let pri = Array::make(n, 0)
   for i in 0..<n {
     match actions[i] {
@@ -719,6 +727,7 @@ fn prune_slot_actions(
           Some(mv) => {
             let view = mega_action_view(mon, actions[i])
             pri[i] = double_actor_priority(view, mv)
+            locks[i] = mv.recharge
             inert[i] = slot_move_inert(
               cache,
               view,
@@ -803,7 +812,9 @@ fn prune_slot_actions(
         let chosen_i = chosen_index_of(actions[i])
         if !foe_only_code(code_i) {
           for k in 0..<i {
-            if drop[k] || !same_mega_flag(actions[i], actions[k]) {
+            if drop[k] ||
+              !same_mega_flag(actions[i], actions[k]) ||
+              (!leaf && locks[k] && !locks[i]) {
               continue
             }
             match double_slot_move(mon, actions[k]) {
@@ -819,7 +830,10 @@ fn prune_slot_actions(
           }
         } else {
           for k in 0..<n {
-            if k == i || drop[i] || !same_mega_flag(actions[i], actions[k]) {
+            if k == i ||
+              drop[i] ||
+              !same_mega_flag(actions[i], actions[k]) ||
+              (!leaf && locks[k] && !locks[i]) {
               continue
             }
             match double_slot_move(mon, actions[k]) {
@@ -881,6 +895,9 @@ fn raw_slot_actions(
     return []
   }
   let squad = state.pos[slot_index(slot)]
+  if recharge_locked(state, is_me, squad) {
+    return []
+  }
   let mon = squad_mon(is_me, squad, my, opp)
   let ids = bench_squads(state, is_me)
   without_bound_switch(
@@ -957,6 +974,9 @@ fn prune_one_slot(
   all_targets : Array[Array[Int]],
   leaf : Bool,
 ) -> Array[@doubles.DoubleAction] {
+  if actions.length() == 0 {
+    return actions
+  }
   let slot = acting_slot(is_me, is_left)
   if hp_at(state, slot) <= 0 {
     return actions

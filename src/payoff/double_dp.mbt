@@ -39,7 +39,7 @@
 /// メガシンカは `double_mega.mbt`。刈り込みはメガする行動としない行動を比べない。
 /// すでに進化している相手は、メガ後の種族値・タイプ・特性でダメージを比べる。
 /// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
-/// 設置は `double_hazard.mbt`。層はメモキーに入れる。
+/// 設置は `double_hazard.mbt`。層はメモキーに入れる。壁は `double_screen.mbt`。残りターンはメモキーに入れる。
 /// ひるみと能力ランク変化は `double_effect.mbt`。fresh はメモキーに入れる。
 /// ひるみそのものはターン内だけで、キーに入れない。
 /// こんらん・メロメロ・あくびは `double_volatile.mbt`。カウンタはメモキーに入れる。
@@ -109,6 +109,7 @@ priv struct DoubleDpKey {
   // 急所ブースト 4 スロット (`pack_crit_boosts`)。きあいだめ / ドラゴンエールの有無で
   // 後続の攻撃の急所率が変わるため、メモ化キーに入れる。
   cr : Int
+  sc : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -193,6 +194,7 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     ty: s.type_lock,
     ff: s.flash,
     cr: pack_crit_boosts(s),
+    sc: pack_screens(s),
     turns,
   }
 }
@@ -227,6 +229,8 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     hazards: copy_hp_row(s.hazards),
     hazard_in: copy_hp_row(s.hazard_in),
     hazard_live: s.hazard_live,
+    screens: if s.screen_live == 0 { s.screens } else { copy_hp_row(s.screens) },
+    screen_live: s.screen_live,
     flinched: 0,
     effect_live: s.effect_live,
     fresh: s.fresh,
@@ -503,6 +507,7 @@ fn prune_mean(
   crit_boost? : Int = 0,
   foe_poisoned? : Bool = false,
   dfn_ranks? : Array[Int] = [],
+  dfn_screens? : Array[Int] = [],
 ) -> Int {
   let (atk2, foe2, bit) = if flash_lit < 0 {
     (atk, foe, 0)
@@ -526,12 +531,13 @@ fn prune_mean(
     atk2, foe2, mv, crit_boost, foe_poisoned,
   )
   let def_stage = def_stage_for_move(mv, atk2, foe2, dfn_ranks)
-  if weather == @model.Weather::None && field == @model.Field::None {
+  let wall = screen_wall_on(dfn_screens, mv, atk2.ability)
+  if weather == @model.Weather::None && field == @model.Field::None && wall == @model.Wall::NoWall {
     cached_move_mean(cache, atk2, foe2, mv, stage, def_stage, atk_flash=bit, crit~)
   } else {
     board_cached_hit(
       cache, atk2, foe2, mv, stage, def_stage, false, weather, field,
-      atk_flash=bit, crit~,
+      atk_flash=bit, crit~, wall~,
     ).dmg
   }
 }
@@ -549,6 +555,7 @@ fn max_vs(
   crit_boost? : Int = 0,
   foe_poisoned? : Array[Bool] = [],
   foe_ranks? : Array[Array[Int]] = [],
+  foe_screens? : Array[Int] = [],
 ) -> Int {
   let stage = stage_for_move(mv, ranks)
   let mut best = 0
@@ -557,6 +564,7 @@ fn max_vs(
       cache, atk, foes[k], mv, stage, weather, field, flash_lit~,
       crit_boost~, foe_poisoned=flag_at_or_false(foe_poisoned, k),
       dfn_ranks=ranks_at_or_empty(foe_ranks, k),
+      dfn_screens=foe_screens,
     )
     if d > best {
       best = d
@@ -583,6 +591,8 @@ fn damages_cover(
   ally_poisoned? : Array[Bool] = [],
   foe_ranks? : Array[Array[Int]] = [],
   ally_ranks? : Array[Array[Int]] = [],
+  foe_screens? : Array[Int] = [],
+  ally_screens? : Array[Array[Int]] = [],
 ) -> Int {
   let sa = stage_for_move(a, ranks)
   let sb = stage_for_move(b, ranks)
@@ -593,11 +603,11 @@ fn damages_cover(
     let fr = ranks_at_or_empty(foe_ranks, k)
     let da = prune_mean(
       cache, atk, foe, a, sa, weather, field, flash_lit~,
-      crit_boost~, foe_poisoned=fp, dfn_ranks=fr,
+      crit_boost~, foe_poisoned=fp, dfn_ranks=fr, dfn_screens=foe_screens,
     )
     let db = prune_mean(
       cache, atk, foe, b, sb, weather, field, flash_lit~,
-      crit_boost~, foe_poisoned=fp, dfn_ranks=fr,
+      crit_boost~, foe_poisoned=fp, dfn_ranks=fr, dfn_screens=foe_screens,
     )
     if da < db {
       return -1
@@ -611,13 +621,14 @@ fn damages_cover(
       let ally = allies[k]
       let ap = flag_at_or_false(ally_poisoned, k)
       let ar = ranks_at_or_empty(ally_ranks, k)
+      let asc = ranks_at_or_empty(ally_screens, k)
       let da = prune_mean(
         cache, atk, ally, a, sa, weather, field, flash_lit~,
-        crit_boost~, foe_poisoned=ap, dfn_ranks=ar,
+        crit_boost~, foe_poisoned=ap, dfn_ranks=ar, dfn_screens=asc,
       )
       let db = prune_mean(
         cache, atk, ally, b, sb, weather, field, flash_lit~,
-        crit_boost~, foe_poisoned=ap, dfn_ranks=ar,
+        crit_boost~, foe_poisoned=ap, dfn_ranks=ar, dfn_screens=asc,
       )
       if da > db {
         return -1
@@ -688,6 +699,9 @@ fn prune_slot_actions(
   ally_poisoned? : Array[Bool] = [],
   foe_ranks? : Array[Array[Int]] = [],
   ally_ranks? : Array[Array[Int]] = [],
+  foe_screens? : Array[Int] = [],
+  ally_screens? : Array[Array[Int]] = [],
+  screen_live? : Bool = false,
 ) -> Array[@doubles.DoubleAction] {
   let n = actions.length()
   if n == 0 {
@@ -719,6 +733,8 @@ fn prune_slot_actions(
               crit_boost,
               foe_poisoned,
               foe_ranks,
+              foe_screens~,
+              screen_live~,
             )
           }
         }
@@ -817,10 +833,12 @@ fn prune_slot_actions(
                     cache, view_i, mk, mi, foes, allies, true, ranks, weather~,
                     field~, flash_lit~, crit_boost~, foe_poisoned~,
                     ally_poisoned~, foe_ranks~, ally_ranks~,
+                    foe_screens~, ally_screens~,
                   )
                   let same = same_status_effect(mk, mi)
                   let covered = prune_effects_cover(
                     view_i, mk, mi, foes, allies, weather, leaf,
+                    screen_live~,
                   )
                   let self_ok = self_hp_not_worse(mk, mi, leaf~, ooze~)
                   let self_eq = self_cost_equal(mk, mi)
@@ -983,6 +1001,15 @@ fn prune_one_slot(
   } else {
     double_side_poison(state, false, state.opp_hp, opp.length())
   }
+  let screened = state.screen_live != 0
+  let foe_screen = screens_of_side(state, !is_me)
+  let ally_screen = if screened {
+    living_ally_screens(
+      state, is_me, if is_me { state.my_hp } else { state.opp_hp }, squad, my, opp,
+    )
+  } else {
+    []
+  }
   if state.board_live == 0 {
     prune_slot_actions(
       cache,
@@ -999,6 +1026,9 @@ fn prune_one_slot(
       ally_poisoned~,
       foe_ranks~,
       ally_ranks~,
+      foe_screens=foe_screen,
+      ally_screens=ally_screen,
+      screen_live=screened,
     )
   } else {
     prune_slot_actions(
@@ -1018,6 +1048,9 @@ fn prune_one_slot(
       ally_poisoned~,
       foe_ranks~,
       ally_ranks~,
+      foe_screens=foe_screen,
+      ally_screens=ally_screen,
+      screen_live=screened,
     )
   }
 }

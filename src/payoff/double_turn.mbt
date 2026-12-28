@@ -51,7 +51,7 @@
 ///
 /// 割合反動・自滅・吸収・自分への変化回復は `double_self.mbt`。
 /// ひらいしんの引きつけと無効・特攻 +1 は `double_entry.mbt`。
-/// 設置の設置・積層・登場時の発動は `double_hazard.mbt`。
+/// 設置の設置・積層・登場時の発動は `double_hazard.mbt`。壁は `double_screen.mbt`。
 /// ひるみと能力ランク変化は `double_effect.mbt`。
 /// こんらん・メロメロ・あくびは `double_volatile.mbt`。
 /// 天候とフィールドは `double_board.mbt`。起点が先発にも控えにも無い入力は
@@ -69,7 +69,7 @@
 /// 最大 HP 反動、
 /// わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 /// キングシールドの攻撃低下、トーチカのどく、2 ターン技の溜め（ゴーストダイブも含めて
-/// 溜めずにそのターンに撃つ）、壁、ほろびのうたは入れない。
+/// 溜めずにそのターンに撃つ）、ほろびのうたは入れない。
 /// L2 ディスクには書かない。
 
 ///|
@@ -112,6 +112,8 @@ priv struct DoubleFieldHp {
   hazards : Array[Int]
   hazard_in : Array[Int]
   hazard_live : Int
+  screens : Array[Int]
+  screen_live : Int
   mut flinched : Int
   effect_live : Int
   mut fresh : Int
@@ -276,6 +278,8 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     hazards: copy_hp_row(s.hazards),
     hazard_in: copy_hp_row(s.hazard_in),
     hazard_live: s.hazard_live,
+    screens: if s.screen_live == 0 { s.screens } else { copy_hp_row(s.screens) },
+    screen_live: s.screen_live,
     flinched: s.flinched,
     effect_live: s.effect_live,
     fresh: s.fresh,
@@ -677,12 +681,13 @@ fn double_hit_parts(
   weather? : @model.Weather = @model.Weather::None,
   field? : @model.Field = @model.Field::None,
   crit? : Int = -1,
+  wall? : @model.Wall = @model.Wall::NoWall,
 ) -> DoubleCachedHit {
   if mv.category == @model.Status || mv.power <= 0 {
     return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0 }
   }
   let input = {
-    ..build_input_with_ranks(atk, def, mv, stage, def_stage, weather~, field~),
+    ..build_input_with_ranks(atk, def, mv, stage, def_stage, weather~, field~, wall~),
     is_double: true,
   }
   let r = @damage.calc_damage(input)
@@ -806,14 +811,15 @@ fn parts_for(
   atk_burn : Bool,
   atk_slot? : Int = -1,
   crit? : Int = -1,
+  wall? : @model.Wall = @model.Wall::NoWall,
 ) -> DoubleCachedHit {
   let (atk2, bit) = flash_calc_attacker(state, atk, mv, atk_slot)
-  if state.board_live == 0 {
+  if state.board_live == 0 && wall == @model.Wall::NoWall {
     cached_hit(cache, atk2, def, mv, stage, def_stage, atk_burn, atk_flash=bit, crit~)
   } else {
     board_cached_hit(
       cache, atk2, def, mv, stage, def_stage, atk_burn, state.weather, state.field,
-      atk_flash=bit, crit~,
+      atk_flash=bit, crit~, wall~,
     )
   }
 }
@@ -980,17 +986,18 @@ fn apply_hit(
   let burned = is_burned(status_at(s, origin))
   let atk_slot = slot_index(origin)
   let crit = double_attack_crit(s, atk_slot, atk, def, boosted, slot_index(target))
+  let wall = hit_wall(s, origin, target, boosted, atk.ability)
   match double_guard_hit(s, actor, target, mv, atk.ability) {
     GuardThrough => {
       let dmg = parts_for(
-        cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~,
+        cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~, wall~,
       ).dmg
       inflict(s, target, dmg)
     }
     GuardQuarter => {
       let dmg = @damage.round5(
         parts_for(
-          cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~,
+          cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~, wall~,
         ).dmg,
         1024,
       )
@@ -1088,6 +1095,7 @@ fn land_and_continue(
     GuardBlock(_) => return next(state, dealt, landed)
     _ => ()
   }
+  shatter_double_screens(state, live_slot(state, actor), target, mv)
   if rod_nullifies(state, actor, target, my, opp) {
     raise_rod_spa(state, target, my, opp)
     return next(state, dealt, landed)
@@ -1127,6 +1135,7 @@ fn land_and_continue(
     parts_for(
       cache, state, atk, def, boosted, stage, def_stage, burned,
       atk_slot=slot_index(origin),
+      wall=hit_wall(state, origin, target, boosted, atk.ability),
     ).status_p
   } else {
     1.0
@@ -1340,6 +1349,11 @@ fn eval_actor_move(
         apply_double_conversion(state, actor, my, opp)
         return turn_after(
           cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+        )
+      } else if state.screen_live != 0 && is_screen_move(mv.name) {
+        return eval_accurate_side(
+          cache, state, actors, actor_idx, my, opp, finish, branch_secondary, mv,
+          fn(s) { commit_screen_move(s, actor, mv, my, opp) },
         )
       } else if state.board_live != 0 && move_sets_board(mv) {
         return eval_accurate_side(
@@ -1725,6 +1739,8 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     hazards: guard_zeros(8),
     hazard_in: guard_zeros(4),
     hazard_live: if roster_has_hazard_move(my, opp) { 1 } else { 0 },
+    screens: guard_zeros(6),
+    screen_live: roster_screen_live(my, opp),
     flinched: 0,
     effect_live,
     fresh: if fresh_live != 0 { 15 } else { 0 },

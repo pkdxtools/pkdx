@@ -404,6 +404,9 @@ fn apply_double_eot(
   if board {
     tick_board(state)
   }
+  if state.screen_live != 0 {
+    tick_double_screens(state)
+  }
 }
 
 ///|

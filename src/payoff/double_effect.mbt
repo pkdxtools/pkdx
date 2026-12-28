@@ -489,6 +489,7 @@ fn flinch_p_now(
   let p = parts_for(
     cache, state, atk, def, boosted, stage, def_stage, burned,
     atk_slot=slot_index(origin),
+    wall=hit_wall(state, origin, target, boosted, atk.ability),
   ).flinch_p
   if p <= 0.0 {
     0.0
@@ -603,10 +604,18 @@ fn land_with_effects(
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
   let def_stage = def_stage_for_move(boosted, atk, def, read_ranks(state, slot_index(target)))
   let burned = is_burned(status_at(state, origin))
+  let wall = hit_wall(state, origin, target, boosted, atk.ability)
   let secondary_p = if mv.power > 0 {
-    cached_secondary_p(
-      cache, atk, def, boosted, stage, def_stage, atk_burn=burned,
-    )
+    if wall == @model.Wall::NoWall {
+      cached_secondary_p(
+        cache, atk, def, boosted, stage, def_stage, atk_burn=burned,
+      )
+    } else {
+      parts_for(
+        cache, state, atk, def, boosted, stage, def_stage, burned,
+        atk_slot=slot_index(origin), wall~,
+      ).status_p
+    }
   } else {
     1.0
   }
@@ -665,10 +674,18 @@ fn rollout_connected_effects(
   let stage = stage_for_move(boosted, read_ranks(state, slot_index(origin)))
   let def_stage = def_stage_for_move(boosted, atk, def, read_ranks(state, slot_index(target)))
   let burned = is_burned(status_at(state, origin))
+  let wall = hit_wall(state, origin, target, boosted, atk.ability)
   let secondary_p = if mv.power > 0 {
-    cached_secondary_p(
-      cache, atk, def, boosted, stage, def_stage, atk_burn=burned,
-    )
+    if wall == @model.Wall::NoWall {
+      cached_secondary_p(
+        cache, atk, def, boosted, stage, def_stage, atk_burn=burned,
+      )
+    } else {
+      parts_for(
+        cache, state, atk, def, boosted, stage, def_stage, burned,
+        atk_slot=slot_index(origin), wall~,
+      ).status_p
+    }
   } else {
     1.0
   }

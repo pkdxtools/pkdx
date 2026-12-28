@@ -1718,8 +1718,28 @@ fn apply_damage_variants_fanout(
         my_base, opp_base,
       )
     }
-    for j = 0; j < hit_sub.length(); j = j + 1 {
-      let (p, s) = hit_sub[j]
+    let forced_sub = if outcome.hits_count <= 0 {
+      hit_sub
+    } else {
+      let my_base = if my_team_base.length() == 0 {
+        if attacker_is_me { attacker_team } else { defender_team }
+      } else {
+        my_team_base
+      }
+      let opp_base = if opp_team_base.length() == 0 {
+        if attacker_is_me { defender_team } else { attacker_team }
+      } else {
+        opp_team_base
+      }
+      let my_view = if attacker_is_me { attacker_team } else { defender_team }
+      let opp_view = if attacker_is_me { defender_team } else { attacker_team }
+      force_switch_hit_leaves(
+        hit_sub, attacker_is_me, attacker_move, my_view, opp_view, my_base,
+        opp_base,
+      )
+    }
+    for j = 0; j < forced_sub.length(); j = j + 1 {
+      let (p, s) = forced_sub[j]
       leaves.push((outcome.probability * p, s))
     }
   }

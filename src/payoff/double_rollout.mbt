@@ -271,6 +271,7 @@ fn slot_score(
     crit=double_attack_crit(
       state, slot_index(actor), atk, dfn, mv_hit, slot_index(slot),
     ),
+    wall=hit_wall(state, actor, slot, mv_hit, atk.ability),
   ).dmg
   let ratio = dmg.to_double() / max_hp.to_double()
   if foe_of(actor, slot) {
@@ -821,6 +822,7 @@ fn rollout_land(
     GuardBlock(_) => return (0, false)
     _ => ()
   }
+  shatter_double_screens(state, live_slot(state, actor), target, mv)
   if rod_nullifies(state, actor, target, my, opp) {
     raise_rod_spa(state, target, my, opp)
     return (0, false)
@@ -860,6 +862,7 @@ fn rollout_land(
     parts_for(
       cache, state, atk, def, boosted, stage, def_stage, burned,
       atk_slot=slot_index(origin),
+      wall=hit_wall(state, origin, target, boosted, atk.ability),
     ).status_p
   } else {
     1.0
@@ -999,6 +1002,11 @@ fn resolve_actor_sampled(
         return
       } else if state.type_live != 0 && mv.name == "テクスチャー" {
         apply_double_conversion(state, actor, my, opp)
+        return
+      } else if state.screen_live != 0 && is_screen_move(mv.name) {
+        sample_accurate_side(
+          state, rng, mv, fn(s) { commit_screen_move(s, actor, mv, my, opp) },
+        )
         return
       } else if state.board_live != 0 && move_sets_board(mv) {
         sample_accurate_side(state, rng, mv, fn(s) { commit_board_move(s, mv) })

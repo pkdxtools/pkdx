@@ -19,6 +19,7 @@ priv struct DoubleBoardKey {
   base : DoubleMeanKey
   weather : Int
   field : Int
+  wall : Int
 } derive(Eq, Hash)
 
 ///|
@@ -363,6 +364,7 @@ fn board_cached_hit(
   field : @model.Field,
   atk_flash? : Int = 0,
   crit? : Int = -1,
+  wall? : @model.Wall = @model.Wall::NoWall,
 ) -> DoubleCachedHit {
   let key : DoubleBoardKey = {
     base: mean_cache_key(
@@ -370,12 +372,13 @@ fn board_cached_hit(
     ),
     weather: weather_code(weather),
     field: field_code(field),
+    wall: wall_id(wall),
   }
   match cache.board.get(key) {
     Some(v) => v
     None => {
       let v = double_hit_parts(
-        atk, def, mv, stage, def_stage, atk_burn, weather~, field~, crit~,
+        atk, def, mv, stage, def_stage, atk_burn, weather~, field~, crit~, wall~,
       )
       cache.board[key] = v
       v

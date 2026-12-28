@@ -361,6 +361,7 @@ fn confusion_apply_p(
     let p = parts_for(
       cache, state, atk, def, boosted, stage, def_stage, burned,
       atk_slot=slot_index(origin),
+      wall=hit_wall(state, origin, target, boosted, atk.ability),
     ).confusion_p
     if p <= 0.0 {
       0.0

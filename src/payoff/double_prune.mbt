@@ -258,7 +258,12 @@ fn slot_move_inert(
   crit_boost : Int,
   foe_poisoned : Array[Bool],
   foe_ranks : Array[Array[Int]],
+  foe_screens? : Array[Int] = [],
+  screen_live? : Bool = false,
 ) -> Bool {
+  if is_screen_move(mv.name) || (screen_live && breaks_screens(mv.name)) {
+    return false
+  }
   if mv.self_ko ||
     breaks_guard(mv.name) ||
     move_touches_hazards(mv.name) ||
@@ -278,7 +283,7 @@ fn slot_move_inert(
   foe_only_code(code) &&
   max_vs(
     cache, view, mv, foes, ranks, weather~, field~, flash_lit~, crit_boost~,
-    foe_poisoned~, foe_ranks~,
+    foe_poisoned~, foe_ranks~, foe_screens~,
   ) ==
   0
 }
@@ -336,7 +341,14 @@ fn prune_effects_cover(
   allies : Array[Combatant],
   weather : @model.Weather,
   leaf : Bool,
+  screen_live? : Bool = false,
 ) -> Bool {
+  if screen_kind(keeper.name) != screen_kind(dropped.name) {
+    return false
+  }
+  if screen_live && breaks_screens(keeper.name) != breaks_screens(dropped.name) {
+    return false
+  }
   if !status_cover(keeper, dropped, foes) {
     return false
   }

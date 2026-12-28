@@ -41,10 +41,11 @@ SwitchingGameState {
 
 ### Action space
 
-action は `ActionKind { UseMove(Int) | Switch(Int) }`:
+action は `ActionKind { UseMove(Int) | Switch(Int) | Mega(Int) | SelfSwitch(Int, Int) | MegaSelfSwitch(Int, Int) }`:
 
 - `UseMove(i)`: active pokemon の i 番目 move を使う (power=0 を含む全 move、ただし active が KO されている場合は除外)
 - `Switch(i)`: alive かつ active 以外の i 番目 pokemon に交代
+- `SelfSwitch(i, bench)` / `MegaSelfSwitch(i, bench)`: とんぼがえり / ボルトチェンジ / クイックターン。生きている控えがあり交代できるとき、技の代わりに控えごとの行動になる。命中して使用者が生き残ったあと `bench` へ出る。入場は `Switch` と同じ。外れ・まもる・タイプ無効・吸収・使用者のひんしでは出ない。控えがいない、バインド、反動待ち、溜め中は `UseMove` / `Mega` のまま。ダブルの行動には出さない
 
 active 自身が HP=0 の場合は forced switch のみ。
 
@@ -860,7 +861,7 @@ Showdown との差 (意図的):
 - 確率副次効果 (アイアンテール 10% B-1 等) ― `stat_effects` は常に 100% 発動前提
 - みがわり越しの opp-target stat drop 無効化
 - 特性免疫 (ぼうじん 等)。技由来の能力ダウンを防ぐ特性は上記「相手ダウンの防御特性」で対応
-- ふきとばし / ほえる / どくどくのトゲ等の相手操作系
+- ふきとばし / ほえる / どくどくのトゲ等の相手操作系。とんぼがえり / ボルトチェンジ / クイックターンの命中後交代はシングルの DP と MC に入っている（上の Action space）。すてゼリフ・バトンタッチ・しっぽきり・さむいギャグ・レッドカードと、ダブルの同じ技は未対応
 
 ## Multi-hit chance-node integration (Phase 2-D/2-E、#91)
 

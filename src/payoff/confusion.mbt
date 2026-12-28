@@ -358,6 +358,9 @@ fn resolve_while_confused(
   opp_team : Array[Combatant],
   dmg_cache : DamageCache,
   foe_move : @model.Move?,
+  pivot_bench? : Int = -1,
+  my_team_base? : Array[Combatant] = [],
+  opp_team_base? : Array[Combatant] = [],
 ) -> Array[(Double, SwitchingGameState)] {
   let slot = if is_me { ws.my_active } else { ws.opp_active }
   let user_team = if is_me { my_team } else { opp_team }
@@ -411,7 +414,7 @@ fn resolve_while_confused(
       push_confused_move(
         result, p_awake, ws_set_confusion(ws, is_me, 0), is_me, slot, roll_status, st,
         mv, mv_idx, mega_now, def_mega_now, my_team, opp_team, dmg_cache, foe_move,
-        action, acc, user_team,
+        action, acc, user_team, pivot_bench~, my_team_base~, opp_team_base~,
       )
     } else {
       push_confused_self_or_move(
@@ -421,7 +424,7 @@ fn resolve_while_confused(
         result, p_awake * (1.0 - CONFUSION_SELF_HIT_RATE),
         ws_set_confusion(ws, is_me, left), is_me, slot, roll_status, st, mv, mv_idx,
         mega_now, def_mega_now, my_team, opp_team, dmg_cache, foe_move, action, acc,
-        user_team,
+        user_team, pivot_bench~, my_team_base~, opp_team_base~,
       )
     }
   }
@@ -471,6 +474,9 @@ fn push_confused_move(
   action : ActionKind,
   acc : Int,
   user_team : Array[Combatant],
+  pivot_bench? : Int = -1,
+  my_team_base? : Array[Combatant] = [],
+  opp_team_base? : Array[Combatant] = [],
 ) -> Unit {
   if prob <= 0.0 {
     return
@@ -488,7 +494,8 @@ fn push_confused_move(
     if o.acts {
       for leg in resolve_attacker_leg(
         ws_from_state(s_o), is_me, mv, mv_idx, mega_now, def_mega_now, false,
-        my_team, opp_team, dmg_cache, foe_move,
+        my_team, opp_team, dmg_cache, foe_move, pivot_bench~, my_team_base~,
+        opp_team_base~,
       ) {
         let (p, s) = leg
         result.push((prob * o.prob * p, s))
@@ -523,10 +530,7 @@ fn confusion_roll_deferred(
   } else {
     state.opp_must_recharge[active]
   }
-  let is_move = match action {
-    UseMove(_) | Mega(_) => true
-    Switch(_) => false
-  }
+  let is_move = action_is_move(action)
   if !is_move || recharge {
     return false
   }
@@ -534,10 +538,7 @@ fn confusion_roll_deferred(
   if ctime > 0 {
     return true
   }
-  let opp_is_move = match opp_action {
-    UseMove(_) | Mega(_) => true
-    Switch(_) => false
-  }
+  let opp_is_move = action_is_move(opp_action)
   if !opp_is_move {
     return false
   }

@@ -353,6 +353,13 @@ pub(all) enum ActionKind {
   // marks `*_megaed[active] = true` so the post-mega stats/type/ability persist
   // across later switches.
   Mega(Int)
+  // `SelfSwitch(mi, bench)`: use move `mi`, and if it hits, switch to `bench`.
+  // Legal only when that move is とんぼがえり / ボルトチェンジ / クイックターン,
+  // a living bench exists, and this side can switch. With no bench the same
+  // move stays `UseMove`.
+  SelfSwitch(Int, Int)
+  // Mega-evolve and use the move, then switch to `bench` if it hits.
+  MegaSelfSwitch(Int, Int)
 } derive(Debug, Eq)
 
 ///|
@@ -1347,6 +1354,9 @@ fn apply_damage_variants_fanout(
   defender_team~ : Array[Combatant],
   pre_dmg_defender_hp~ : Int,
   extra_live? : Int = 0,
+  pivot_bench? : Int = -1,
+  my_team_base? : Array[Combatant] = [],
+  opp_team_base? : Array[Combatant] = [],
 ) -> Array[(Double, SwitchingGameState)] {
   // Phase 2-E (#91): outcomes are resolved by the caller via
   // `damage_variants_cached` so that the engine's variant table is
@@ -1688,8 +1698,28 @@ fn apply_damage_variants_fanout(
       }
       extra
     }
-    for j = 0; j < sub.length(); j = j + 1 {
-      let (p, s) = sub[j]
+    let hit_sub = if pivot_bench < 0 || outcome.hits_count <= 0 {
+      sub
+    } else {
+      let my_base = if my_team_base.length() == 0 {
+        if attacker_is_me { attacker_team } else { defender_team }
+      } else {
+        my_team_base
+      }
+      let opp_base = if opp_team_base.length() == 0 {
+        if attacker_is_me { defender_team } else { attacker_team }
+      } else {
+        opp_team_base
+      }
+      let my_view = if attacker_is_me { attacker_team } else { defender_team }
+      let opp_view = if attacker_is_me { defender_team } else { attacker_team }
+      pivot_hit_leaves(
+        sub, attacker_is_me, attacker_slot, pivot_bench, my_view, opp_view,
+        my_base, opp_base,
+      )
+    }
+    for j = 0; j < hit_sub.length(); j = j + 1 {
+      let (p, s) = hit_sub[j]
       leaves.push((outcome.probability * p, s))
     }
   }

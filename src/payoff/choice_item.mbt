@@ -96,7 +96,7 @@ pub fn choice_lock_after_action(
 ) -> Int {
   match action {
     Switch(_) => CHOICE_UNLOCKED
-    UseMove(i) | Mega(i) =>
+    UseMove(i) | Mega(i) | SelfSwitch(i, _) | MegaSelfSwitch(i, _) =>
       if consumed || item != CHOICE_SCARF {
         CHOICE_UNLOCKED
       } else if started_recharge {

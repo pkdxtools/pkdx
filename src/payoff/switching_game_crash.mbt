@@ -32,7 +32,7 @@ fn action_move_of(
   action : ActionKind,
 ) -> @model.Move? {
   match action {
-    UseMove(mi) | Mega(mi) =>
+    UseMove(mi) | Mega(mi) | SelfSwitch(mi, _) | MegaSelfSwitch(mi, _) =>
       if active >= 0 &&
         active < team.length() &&
         mi >= 0 &&
@@ -48,7 +48,7 @@ fn action_move_of(
 ///|
 fn is_mega_action(action : ActionKind) -> Bool {
   match action {
-    Mega(_) => true
+    Mega(_) | MegaSelfSwitch(_) => true
     _ => false
   }
 }
@@ -353,7 +353,7 @@ fn miss_self_loss_outcomes(
       // > 0: the missed user acts first; < 0: second; 0: tie.
       let missed_first = match acting {
         Switch(_) => -1
-        UseMove(_) | Mega(_) => {
+        UseMove(_) | Mega(_) | SelfSwitch(_) | MegaSelfSwitch(_) => {
           let s = attempt_turn_sign(state, ma, oa, my_team, opp_team)
           if missed_is_me {
             s

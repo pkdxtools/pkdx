@@ -1324,6 +1324,16 @@ fn resolve_moves(
       final_outs.push((p1, clone_state(s1, 1)))
       continue
     }
+    // 先攻の強制交代で後攻が場を離れたら、後攻の技は出ない。
+    let second_phazed = if second_is_me {
+      s1.my_active != state.my_active
+    } else {
+      s1.opp_active != state.opp_active
+    }
+    if second_phazed {
+      final_outs.push((p1, clone_state(s1, 1)))
+      continue
+    }
     let second_attacker_active = if second_is_me {
       s1.my_active
     } else {

@@ -2812,6 +2812,9 @@ pub fn team_rollout(
         let mut opp_missed = false
         let mut own_connected = false
         let mut opp_connected = false
+        // 強制交代で場を離れた側は、まだ出していない技を出さない。
+        let mut own_phazed = false
+        let mut opp_phazed = false
         // ひるみ (追加効果) のターン内フラグ。先攻の技の命中で後攻側に立つ (DP の `*_flinched` と同じ)。
         let mut own_flinch = false
         let mut opp_flinch = false
@@ -3635,8 +3638,43 @@ pub fn team_rollout(
               own, own_active, own_hps, own_ranks, own_item_consumed,
               opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
             )
+            let opp_fs_before = opp_active
+            let before_own_fs = stage_snapshot(herb_live, own_ranks)
+            let before_opp_fs = stage_snapshot(herb_live, opp_ranks)
+            let opp_fs = mc_try_forced_switch(
+              own_connected, mv_own, opp_prot[1], own[own_active].ability, rng,
+              weather_state[0], opp_active, opp, opp_hps, opp_status, opp_ranks,
+              opp_leech_seeded, opp_protean_locked, opp_traced, opp_flash_fire,
+              opp_crit_boost, opp_confusion, opp_attract, opp_bind, opp_perish,
+              opp_prot, opp_two_buf, own_attract, own_bind, hazard_buf, false, own,
+              own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed,
+              own_traced,
+            )
+            opp_active = opp_fs.active
+            opp_confusion = opp_fs.confusion
+            opp_attract = opp_fs.attract
+            opp_bind = opp_fs.bind
+            opp_perish = opp_fs.perish
+            own_attract = opp_fs.foe_attract
+            own_bind = opp_fs.foe_bind
+            if opp_active != opp_fs_before {
+              opp_phazed = true
+            }
+            own = overlay_traced_team(own_base, own_traced, own_megaed)
+            opp = overlay_traced_team(opp_base, opp_traced, opp_megaed)
+            settle_pair_herbs(
+              herb_live, before_own_fs, before_opp_fs,
+              own, own_active, own_hps, own_ranks, own_item_consumed,
+              opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
+            )
+            if all_ko(own_hps) {
+              return -1.0
+            }
+            if all_ko(opp_hps) {
+              return 1.0
+            }
             // こおり: 後攻 (opp) の遅らせた試行は先攻の技の結果を見てから振る。
-            if opp_pending_on && opp_hps[opp_active] > 0 && own_hps[own_active] > 0 {
+            if !opp_phazed && opp_pending_on && opp_hps[opp_active] > 0 && own_hps[own_active] > 0 {
               if mc_attract_live(opp_attract, opp_hps[opp_active], own_hps[own_active]) &&
                 !opp_flinch {
                 let (st, acts, missed, next, self_hit) = mc_resolve_attracted(
@@ -3685,7 +3723,8 @@ pub fn team_rollout(
                 opp_missed = missed
               }
             }
-            if opp_hps[opp_active] > 0 &&
+            if !opp_phazed &&
+              opp_hps[opp_active] > 0 &&
               own_hps[own_active] > 0 &&
               opp_attempt_acts &&
               !opp_blocked_mid_turn &&
@@ -3709,7 +3748,8 @@ pub fn team_rollout(
                 mv_opp,
                 weather_state[0],
               )
-            } else if opp_hps[opp_active] > 0 &&
+            } else if !opp_phazed &&
+              opp_hps[opp_active] > 0 &&
               own_hps[own_active] > 0 &&
               opp_attempt_acts &&
               !opp_blocked_mid_turn &&
@@ -3867,7 +3907,7 @@ pub fn team_rollout(
                 return 1.0
               }
             }
-            if opp_missed && opp_hps[opp_active] > 0 && !opp_blocked_mid_turn {
+            if !opp_phazed && opp_missed && opp_hps[opp_active] > 0 && !opp_blocked_mid_turn {
               if breaks_screens(mv_opp.name) {
                 mc_clear_defender(screen_buf, false)
               }
@@ -3888,6 +3928,37 @@ pub fn team_rollout(
               if all_ko(opp_hps) {
                 return 1.0
               }
+            }
+            let before_own_fs3 = stage_snapshot(herb_live, own_ranks)
+            let before_opp_fs3 = stage_snapshot(herb_live, opp_ranks)
+            let own_fs2 = mc_try_forced_switch(
+              opp_connected, mv_opp, own_prot[1], opp[opp_active].ability, rng,
+              weather_state[0], own_active, own, own_hps, own_status, own_ranks,
+              own_leech_seeded, own_protean_locked, own_traced, own_flash_fire,
+              own_crit_boost, own_confusion, own_attract, own_bind, own_perish,
+              own_prot, own_two_buf, opp_attract, opp_bind, hazard_buf, true, opp,
+              opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed,
+              opp_traced,
+            )
+            own_active = own_fs2.active
+            own_confusion = own_fs2.confusion
+            own_attract = own_fs2.attract
+            own_bind = own_fs2.bind
+            own_perish = own_fs2.perish
+            opp_attract = own_fs2.foe_attract
+            opp_bind = own_fs2.foe_bind
+            own = overlay_traced_team(own_base, own_traced, own_megaed)
+            opp = overlay_traced_team(opp_base, opp_traced, opp_megaed)
+            settle_pair_herbs(
+              herb_live, before_own_fs3, before_opp_fs3,
+              own, own_active, own_hps, own_ranks, own_item_consumed,
+              opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
+            )
+            if all_ko(own_hps) {
+              return -1.0
+            }
+            if all_ko(opp_hps) {
+              return 1.0
             }
           } else {
             // こおり / ひるみ: 先攻 (opp) の遅らせた試行は行動時点 (ここ) で振る。先攻はひるまない。
@@ -4178,8 +4249,43 @@ pub fn team_rollout(
               own, own_active, own_hps, own_ranks, own_item_consumed,
               opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
             )
+            let own_fs_before = own_active
+            let before_own_fs2 = stage_snapshot(herb_live, own_ranks)
+            let before_opp_fs2 = stage_snapshot(herb_live, opp_ranks)
+            let own_fs = mc_try_forced_switch(
+              opp_connected, mv_opp, own_prot[1], opp[opp_active].ability, rng,
+              weather_state[0], own_active, own, own_hps, own_status, own_ranks,
+              own_leech_seeded, own_protean_locked, own_traced, own_flash_fire,
+              own_crit_boost, own_confusion, own_attract, own_bind, own_perish,
+              own_prot, own_two_buf, opp_attract, opp_bind, hazard_buf, true, opp,
+              opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed,
+              opp_traced,
+            )
+            own_active = own_fs.active
+            own_confusion = own_fs.confusion
+            own_attract = own_fs.attract
+            own_bind = own_fs.bind
+            own_perish = own_fs.perish
+            opp_attract = own_fs.foe_attract
+            opp_bind = own_fs.foe_bind
+            if own_active != own_fs_before {
+              own_phazed = true
+            }
+            own = overlay_traced_team(own_base, own_traced, own_megaed)
+            opp = overlay_traced_team(opp_base, opp_traced, opp_megaed)
+            settle_pair_herbs(
+              herb_live, before_own_fs2, before_opp_fs2,
+              own, own_active, own_hps, own_ranks, own_item_consumed,
+              opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
+            )
+            if all_ko(own_hps) {
+              return -1.0
+            }
+            if all_ko(opp_hps) {
+              return 1.0
+            }
             // こおり: 後攻 (own) の遅らせた試行は先攻の技の結果を見てから振る。
-            if own_pending_on && own_hps[own_active] > 0 && opp_hps[opp_active] > 0 {
+            if !own_phazed && own_pending_on && own_hps[own_active] > 0 && opp_hps[opp_active] > 0 {
               if mc_attract_live(own_attract, own_hps[own_active], opp_hps[opp_active]) &&
                 !own_flinch {
                 let (st, acts, missed, next, self_hit) = mc_resolve_attracted(
@@ -4228,7 +4334,8 @@ pub fn team_rollout(
                 own_missed = missed
               }
             }
-            if own_hps[own_active] > 0 &&
+            if !own_phazed &&
+              own_hps[own_active] > 0 &&
               opp_hps[opp_active] > 0 &&
               own_attempt_acts &&
               !own_blocked_mid_turn &&
@@ -4252,7 +4359,8 @@ pub fn team_rollout(
                 mv_own,
                 weather_state[0],
               )
-            } else if own_hps[own_active] > 0 &&
+            } else if !own_phazed &&
+              own_hps[own_active] > 0 &&
               opp_hps[opp_active] > 0 &&
               own_attempt_acts &&
               !own_blocked_mid_turn &&
@@ -4408,7 +4516,7 @@ pub fn team_rollout(
                 return 1.0
               }
             }
-            if own_missed && own_hps[own_active] > 0 && !own_blocked_mid_turn {
+            if !own_phazed && own_missed && own_hps[own_active] > 0 && !own_blocked_mid_turn {
               if breaks_screens(mv_own.name) {
                 mc_clear_defender(screen_buf, true)
               }
@@ -4429,6 +4537,37 @@ pub fn team_rollout(
               if all_ko(own_hps) {
                 return -1.0
               }
+            }
+            let before_own_fs4 = stage_snapshot(herb_live, own_ranks)
+            let before_opp_fs4 = stage_snapshot(herb_live, opp_ranks)
+            let opp_fs2 = mc_try_forced_switch(
+              own_connected, mv_own, opp_prot[1], own[own_active].ability, rng,
+              weather_state[0], opp_active, opp, opp_hps, opp_status, opp_ranks,
+              opp_leech_seeded, opp_protean_locked, opp_traced, opp_flash_fire,
+              opp_crit_boost, opp_confusion, opp_attract, opp_bind, opp_perish,
+              opp_prot, opp_two_buf, own_attract, own_bind, hazard_buf, false, own,
+              own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed,
+              own_traced,
+            )
+            opp_active = opp_fs2.active
+            opp_confusion = opp_fs2.confusion
+            opp_attract = opp_fs2.attract
+            opp_bind = opp_fs2.bind
+            opp_perish = opp_fs2.perish
+            own_attract = opp_fs2.foe_attract
+            own_bind = opp_fs2.foe_bind
+            own = overlay_traced_team(own_base, own_traced, own_megaed)
+            opp = overlay_traced_team(opp_base, opp_traced, opp_megaed)
+            settle_pair_herbs(
+              herb_live, before_own_fs4, before_opp_fs4,
+              own, own_active, own_hps, own_ranks, own_item_consumed,
+              opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
+            )
+            if all_ko(own_hps) {
+              return -1.0
+            }
+            if all_ko(opp_hps) {
+              return 1.0
             }
           }
         } else if !own_switches && !opp_entry_ko {
@@ -4635,6 +4774,37 @@ pub fn team_rollout(
               return -1.0
             }
           }
+          let before_own_fs5 = stage_snapshot(herb_live, own_ranks)
+          let before_opp_fs5 = stage_snapshot(herb_live, opp_ranks)
+          let opp_fs3 = mc_try_forced_switch(
+            own_connected, mv_own, opp_prot[1], own[own_active].ability, rng,
+            weather_state[0], opp_active, opp, opp_hps, opp_status, opp_ranks,
+            opp_leech_seeded, opp_protean_locked, opp_traced, opp_flash_fire,
+            opp_crit_boost, opp_confusion, opp_attract, opp_bind, opp_perish,
+            opp_prot, opp_two_buf, own_attract, own_bind, hazard_buf, false, own,
+            own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed,
+            own_traced,
+          )
+          opp_active = opp_fs3.active
+          opp_confusion = opp_fs3.confusion
+          opp_attract = opp_fs3.attract
+          opp_bind = opp_fs3.bind
+          opp_perish = opp_fs3.perish
+          own_attract = opp_fs3.foe_attract
+          own_bind = opp_fs3.foe_bind
+          own = overlay_traced_team(own_base, own_traced, own_megaed)
+          opp = overlay_traced_team(opp_base, opp_traced, opp_megaed)
+          settle_pair_herbs(
+            herb_live, before_own_fs5, before_opp_fs5,
+            own, own_active, own_hps, own_ranks, own_item_consumed,
+            opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
+          )
+          if all_ko(own_hps) {
+            return -1.0
+          }
+          if all_ko(opp_hps) {
+            return 1.0
+          }
         } else if !opp_switches && !own_entry_ko {
           let mi_opp = match ap {
             TmUseMove(i) | TmSelfSwitch(i, _) => i
@@ -4838,6 +5008,37 @@ pub fn team_rollout(
             if all_ko(opp_hps) {
               return 1.0
             }
+          }
+          let before_own_fs6 = stage_snapshot(herb_live, own_ranks)
+          let before_opp_fs6 = stage_snapshot(herb_live, opp_ranks)
+          let own_fs3 = mc_try_forced_switch(
+            opp_connected, mv_opp, own_prot[1], opp[opp_active].ability, rng,
+            weather_state[0], own_active, own, own_hps, own_status, own_ranks,
+            own_leech_seeded, own_protean_locked, own_traced, own_flash_fire,
+            own_crit_boost, own_confusion, own_attract, own_bind, own_perish,
+            own_prot, own_two_buf, opp_attract, opp_bind, hazard_buf, true, opp,
+            opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed,
+            opp_traced,
+          )
+          own_active = own_fs3.active
+          own_confusion = own_fs3.confusion
+          own_attract = own_fs3.attract
+          own_bind = own_fs3.bind
+          own_perish = own_fs3.perish
+          opp_attract = own_fs3.foe_attract
+          opp_bind = own_fs3.foe_bind
+          own = overlay_traced_team(own_base, own_traced, own_megaed)
+          opp = overlay_traced_team(opp_base, opp_traced, opp_megaed)
+          settle_pair_herbs(
+            herb_live, before_own_fs6, before_opp_fs6,
+            own, own_active, own_hps, own_ranks, own_item_consumed,
+            opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
+          )
+          if all_ko(own_hps) {
+            return -1.0
+          }
+          if all_ko(opp_hps) {
+            return 1.0
           }
         }
         // Clear recharge flag for the slot that entered the turn already

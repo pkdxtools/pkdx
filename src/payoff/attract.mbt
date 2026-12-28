@@ -505,19 +505,13 @@ fn attract_roll_deferred(
   } else {
     state.opp_must_recharge[active]
   }
-  let is_move = match action {
-    UseMove(_) | Mega(_) => true
-    Switch(_) => false
-  }
+  let is_move = action_is_move(action)
   if !is_move || recharge {
     return false
   }
   // 相手が交代するときは遅らせない。50% は振らず、交代がフラグを消してから
   // 攻撃する。試行はフラグ 0 のときと同じ位置に残る。
-  let opp_is_move = match opp_action {
-    UseMove(_) | Mega(_) => true
-    Switch(_) => false
-  }
+  let opp_is_move = action_is_move(opp_action)
   if !opp_is_move {
     return false
   }
@@ -568,6 +562,9 @@ fn resolve_while_attracted(
   opp_team : Array[Combatant],
   dmg_cache : DamageCache,
   foe_move : @model.Move?,
+  pivot_bench? : Int = -1,
+  my_team_base? : Array[Combatant] = [],
+  opp_team_base? : Array[Combatant] = [],
 ) -> Array[(Double, SwitchingGameState)] {
   let slot = if is_me { ws.my_active } else { ws.opp_active }
   let user_team = if is_me { my_team } else { opp_team }
@@ -584,7 +581,7 @@ fn resolve_while_attracted(
       result.push((p_pre * ATTRACT_IMMOBILIZE_RATE, ws_to_state(ws_st, bump_turn=false)))
       let acted = resolve_pending_after_flinch(
         ws_st, is_me, mv, mv_idx, mega_now, def_mega_now, pre_state, my_team, opp_team,
-        dmg_cache, foe_move,
+        dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~,
       )
       for j = 0; j < acted.length(); j = j + 1 {
         let (p, s) = acted[j]

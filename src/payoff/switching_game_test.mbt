@@ -551,7 +551,7 @@ test "alive_actions_excludes_fainted_switch_targets" {
     match a {
       UseMove(_) => move_count += 1
       Switch(i) => switch_targets.push(i)
-      Mega(_) => ()
+      Mega(_) | SelfSwitch(_) | MegaSelfSwitch(_) => ()
     }
   }
   @debug.assert_eq(move_count, 1)
@@ -1151,7 +1151,7 @@ test "alive_actions_includes_all_moves_and_alive_switches" {
     match a {
       UseMove(_) => moves += 1
       Switch(_) => switches += 1
-      Mega(_) => ()
+      Mega(_) | SelfSwitch(_) | MegaSelfSwitch(_) => ()
     }
   }
   @debug.assert_eq(moves, 3)
@@ -2103,6 +2103,7 @@ test "alive_actions_includes_mega_when_available" {
       UseMove(_) => moves += 1
       Mega(_) => megas += 1
       Switch(_) => switches += 1
+      SelfSwitch(_) | MegaSelfSwitch(_) => ()
     }
   }
   @debug.assert_eq(moves, 2)

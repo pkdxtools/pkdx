@@ -214,7 +214,7 @@ test "a failing fake out stays selectable when it is the locked move" {
   for act in acts {
     match act {
       UseMove(0) => saw_fake = true
-      UseMove(_) | Mega(_) => saw_other = true
+      UseMove(_) | Mega(_) | SelfSwitch(_) | MegaSelfSwitch(_) => saw_other = true
       Switch(_) => ()
     }
   }

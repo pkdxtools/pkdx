@@ -92,7 +92,7 @@ pub fn per_side_attempt(
 ) -> Array[SideAttempt] {
   if must_recharge {
     match action {
-      UseMove(_) | Mega(_) =>
+      UseMove(_) | Mega(_) | SelfSwitch(_) | MegaSelfSwitch(_) =>
         return [{ prob: 1.0, acts: false, action, post_status: status, miss: false }]
       Switch(_) => ()
     }
@@ -102,7 +102,7 @@ pub fn per_side_attempt(
   ]
   match action {
     Switch(_) => acts_only
-    UseMove(_) | Mega(_) => {
+    UseMove(_) | Mega(_) | SelfSwitch(_) | MegaSelfSwitch(_) => {
       let acc_hit = accuracy.to_double() / 100.0
       let acc_miss = 1.0 - acc_hit
       let outs : Array[SideAttempt] = []

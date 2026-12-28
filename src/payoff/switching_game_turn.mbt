@@ -136,14 +136,8 @@ fn freeze_roll_deferred(
   } else {
     state.opp_must_recharge[active]
   }
-  let is_move = match action {
-    UseMove(_) | Mega(_) => true
-    Switch(_) => false
-  }
-  let opp_is_move = match opp_action {
-    UseMove(_) | Mega(_) => true
-    Switch(_) => false
-  }
+  let is_move = action_is_move(action)
+  let opp_is_move = action_is_move(opp_action)
   if !is_move || !opp_is_move || recharge {
     return false
   }
@@ -181,14 +175,8 @@ fn flinch_roll_deferred(
   } else {
     state.opp_must_recharge[active]
   }
-  let is_move = match action {
-    UseMove(_) | Mega(_) => true
-    Switch(_) => false
-  }
-  let opp_is_move = match opp_action {
-    UseMove(_) | Mega(_) => true
-    Switch(_) => false
-  }
+  let is_move = action_is_move(action)
+  let opp_is_move = action_is_move(opp_action)
   if !is_move || !opp_is_move || recharge {
     return false
   }
@@ -325,6 +313,9 @@ fn resolve_pending_attempt(
   opp_team : Array[Combatant],
   dmg_cache : DamageCache,
   foe_move : @model.Move?,
+  pivot_bench? : Int = -1,
+  my_team_base? : Array[Combatant] = [],
+  opp_team_base? : Array[Combatant] = [],
 ) -> Array[(Double, SwitchingGameState)] {
   // フラグが 0 のときは同じ workspace。ひんしの付与元だけ 0 にする。
   let ws = scrub_attract_workspace(ws_in)
@@ -370,12 +361,12 @@ fn resolve_pending_attempt(
   if attract_live_ws(ws, is_me) && !confusion_held_through_sleep(status_now) {
     return resolve_while_attracted(
       ws, is_me, mv, mv_idx, mega_now, def_mega_now, pre_state, my_team, opp_team,
-      dmg_cache, foe_move,
+      dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~,
     )
   }
   resolve_pending_after_flinch(
     ws, is_me, mv, mv_idx, mega_now, def_mega_now, pre_state, my_team, opp_team,
-    dmg_cache, foe_move,
+    dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~,
   )
 }
 
@@ -394,6 +385,9 @@ fn resolve_pending_after_flinch(
   opp_team : Array[Combatant],
   dmg_cache : DamageCache,
   foe_move : @model.Move?,
+  pivot_bench? : Int = -1,
+  my_team_base? : Array[Combatant] = [],
+  opp_team_base? : Array[Combatant] = [],
 ) -> Array[(Double, SwitchingGameState)] {
   let slot = if is_me { ws.my_active } else { ws.opp_active }
   let user_team = if is_me { my_team } else { opp_team }
@@ -417,7 +411,7 @@ fn resolve_pending_after_flinch(
   if ctime > 0 && !confusion_held_through_sleep(status_now) {
     return resolve_while_confused(
       ws, is_me, mv, mv_idx, mega_now, def_mega_now, pre_state, my_team, opp_team,
-      dmg_cache, foe_move,
+      dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~,
     )
   }
   for o in per_side_attempt(status_now, false, UseMove(mv_idx), acc, thaws_user=thaws) {
@@ -426,7 +420,8 @@ fn resolve_pending_after_flinch(
       // 解凍して命中: 技は通常どおり解決する (解凍後の状態で。こおりの燃焼等は無関係)。
       for leg in resolve_attacker_leg(
         ws_from_state(s_o), is_me, mv, mv_idx, mega_now, def_mega_now, false,
-        my_team, opp_team, dmg_cache, foe_move,
+        my_team, opp_team, dmg_cache, foe_move, pivot_bench~, my_team_base~,
+        opp_team_base~,
       ) {
         let (p, s) = leg
         result.push((o.prob * p, s))
@@ -822,6 +817,9 @@ fn resolve_attacker_leg(
   opp_team : Array[Combatant],
   dmg_cache : DamageCache,
   foe_move : @model.Move?,
+  pivot_bench? : Int = -1,
+  my_team_base? : Array[Combatant] = [],
+  opp_team_base? : Array[Combatant] = [],
 ) -> Array[(Double, SwitchingGameState)] {
   let attacker_for_tt = if attacker_is_me {
     my_team[ws.my_active]
@@ -1164,6 +1162,9 @@ fn resolve_attacker_leg(
     defender_team=defender_team_eff,
     pre_dmg_defender_hp~,
     extra_live=dmg_cache.extra_live,
+    pivot_bench~,
+    my_team_base~,
+    opp_team_base~,
   )
   let after_protect = if protect_quarter {
     map_protect_contact(
@@ -1218,6 +1219,10 @@ fn resolve_moves(
   dmg_cache : DamageCache,
   my_pending? : Bool = false,
   opp_pending? : Bool = false,
+  my_pivot? : Int = -1,
+  opp_pivot? : Int = -1,
+  my_team_base? : Array[Combatant] = [],
+  opp_team_base? : Array[Combatant] = [],
 ) -> Array[(Double, SwitchingGameState)] {
   let ws = ws_from_state(state)
   if my_mega_now {
@@ -1280,15 +1285,19 @@ fn resolve_moves(
   // 後攻は先攻の技の後)。
   let first_pending = if my_first { my_pending } else { opp_pending }
   let second_pending = if my_first { opp_pending } else { my_pending }
+  let first_pivot = if first_is_me { my_pivot } else { opp_pivot }
+  let second_pivot = if second_is_me { my_pivot } else { opp_pivot }
   let after_first = if first_pending {
     resolve_pending_attempt(
       ws, first_is_me, first_move, first_mv_idx, first_mega_now, first_def_mega_now,
-      state, my_team, opp_team, dmg_cache, Some(second_move),
+      state, my_team, opp_team, dmg_cache, Some(second_move), pivot_bench=first_pivot,
+      my_team_base~, opp_team_base~,
     )
   } else {
     resolve_attacker_leg(
       ws, first_is_me, first_move, first_mv_idx, first_mega_now, first_def_mega_now,
       first_pre_burn, my_team, opp_team, dmg_cache, Some(second_move),
+      pivot_bench=first_pivot, my_team_base~, opp_team_base~,
     )
   }
   // Step 2: for each branch, resolve the second attacker with the potentially
@@ -1297,6 +1306,24 @@ fn resolve_moves(
   let final_outs : Array[(Double, SwitchingGameState)] = []
   for b in after_first {
     let (p1, s1) = b
+    // 先攻が交代して設置でひんしなら、後攻の技は対象がいない。
+    let entry_fainted = if first_pivot < 0 {
+      false
+    } else if first_is_me {
+      s1.my_active != state.my_active &&
+      s1.my_active >= 0 &&
+      s1.my_active < s1.my_hps.length() &&
+      s1.my_hps[s1.my_active] <= 0
+    } else {
+      s1.opp_active != state.opp_active &&
+      s1.opp_active >= 0 &&
+      s1.opp_active < s1.opp_hps.length() &&
+      s1.opp_hps[s1.opp_active] <= 0
+    }
+    if entry_fainted {
+      final_outs.push((p1, clone_state(s1, 1)))
+      continue
+    }
     let second_attacker_active = if second_is_me {
       s1.my_active
     } else {
@@ -1318,7 +1345,7 @@ fn resolve_moves(
       for x in resolve_pending_attempt(
         ws_from_state(s1), second_is_me, second_move, second_mv_idx,
         second_mega_now, second_def_mega_now, state, my_team, opp_team, dmg_cache,
-        Some(first_move),
+        Some(first_move), pivot_bench=second_pivot, my_team_base~, opp_team_base~,
       ) {
         let (p2, s2) = x
         final_outs.push((p1 * p2, clone_state(s2, 1)))
@@ -1344,6 +1371,7 @@ fn resolve_moves(
     let after_second = resolve_attacker_leg(
       ws2, second_is_me, second_move, second_mv_idx, second_mega_now, second_def_mega_now,
       second_burn, my_team, opp_team, dmg_cache, Some(first_move),
+      pivot_bench=second_pivot, my_team_base~, opp_team_base~,
     )
     for x in after_second {
       let (p2, s2) = x
@@ -1601,8 +1629,8 @@ pub fn transition_with_cache(
   // Normalise `Mega(mi)` into `UseMove(mi)` plus a same-turn mega trigger.
   // This keeps the existing per-pair arms minimal and funnels every damage
   // call through the `resolve_moves` helper, which is already rank-aware.
-  let (my_core, my_mega_trigger) = normalize_action(my_action)
-  let (opp_core, opp_mega_trigger) = normalize_action(opp_action)
+  let (my_core, my_mega_trigger, my_pivot) = normalize_action(my_action)
+  let (opp_core, opp_mega_trigger, opp_pivot) = normalize_action(opp_action)
   // "Currently running on mega stats" for this resolution = already megaed
   // going into the turn OR triggered now.
   let my_mega_now = state.my_megaed[state.my_active] || my_mega_trigger
@@ -1969,31 +1997,36 @@ pub fn transition_with_cache(
         for
           half in resolve_moves(
             state_marked, mi, mj, true, my_mega_now, opp_mega_now, my_team, opp_team,
-            dmg_cache, my_pending=my_pending, opp_pending=opp_pending,
+            dmg_cache, my_pending=my_pending, opp_pending=opp_pending, my_pivot~,
+            opp_pivot~, my_team_base~, opp_team_base~,
           ) {
           outs.push((0.5 * half.0, half.1))
         }
         for
           half in resolve_moves(
             state_marked, mi, mj, false, my_mega_now, opp_mega_now, my_team, opp_team,
-            dmg_cache, my_pending=my_pending, opp_pending=opp_pending,
+            dmg_cache, my_pending=my_pending, opp_pending=opp_pending, my_pivot~,
+            opp_pivot~, my_team_base~, opp_team_base~,
           ) {
           outs.push((0.5 * half.0, half.1))
         }
         return settle_fresh_outcomes(
-          outs, state.my_fresh, state.opp_fresh, my_action, opp_action,
+          outs, state.my_fresh, state.opp_fresh, my_action, opp_action, my_before=state.my_active, opp_before=state.opp_active,
         )
       } else {
         let my_first = s > 0
         return settle_fresh_outcomes(
           resolve_moves(
             state_marked, mi, mj, my_first, my_mega_now, opp_mega_now, my_team, opp_team,
-            dmg_cache, my_pending=my_pending, opp_pending=opp_pending,
+            dmg_cache, my_pending=my_pending, opp_pending=opp_pending, my_pivot~,
+            opp_pivot~, my_team_base~, opp_team_base~,
           ),
           state.my_fresh,
           state.opp_fresh,
           my_action,
           opp_action,
+          my_before=state.my_active,
+          opp_before=state.opp_active,
         )
       }
     }
@@ -2112,7 +2145,7 @@ pub fn transition_with_cache(
       ))
     }
     return settle_fresh_outcomes(
-      outs, state.my_fresh, state.opp_fresh, my_action, opp_action,
+      outs, state.my_fresh, state.opp_fresh, my_action, opp_action, my_before=state.my_active, opp_before=state.opp_active,
     )
   }
   my_team = overlay_traced_team(my_team_base, my_traced_new, my_megaed_new)
@@ -2274,6 +2307,8 @@ pub fn transition_with_cache(
           state.opp_fresh,
           my_action,
           opp_action,
+          my_before=state.my_active,
+          opp_before=state.opp_active,
         )
       }
       // Stage G-3: resolve_attacker_leg と同じ Psychic-priority guard を
@@ -2307,6 +2342,8 @@ pub fn transition_with_cache(
           state.opp_fresh,
           my_action,
           opp_action,
+          my_before=state.my_active,
+          opp_before=state.opp_active,
         )
       }
       // ねこだまし / であいがしら は登場後の初行動でなければ失敗する。交代は先制攻撃
@@ -2325,6 +2362,8 @@ pub fn transition_with_cache(
           state.opp_fresh,
           my_action,
           opp_action,
+          my_before=state.my_active,
+          opp_before=state.opp_active,
         )
       }
       // 交代先が変化技を無効にする。出ていく側の無効では潰さない (slot は target)。
@@ -2364,14 +2403,14 @@ pub fn transition_with_cache(
       ) {
         Some(outs) =>
           return settle_fresh_outcomes(
-            outs, state.my_fresh, state.opp_fresh, my_action, opp_action,
+            outs, state.my_fresh, state.opp_fresh, my_action, opp_action, my_before=state.my_active, opp_before=state.opp_active,
           )
         None => ()
       }
       match focus_energy_or_none(base_state, attacker_is_me, attacker_slot, used_move) {
         Some(outs) =>
           return settle_fresh_outcomes(
-            outs, state.my_fresh, state.opp_fresh, my_action, opp_action,
+            outs, state.my_fresh, state.opp_fresh, my_action, opp_action, my_before=state.my_active, opp_before=state.opp_active,
           )
         None => ()
       }
@@ -2477,6 +2516,9 @@ pub fn transition_with_cache(
         defender_team=defender_team_eff,
         pre_dmg_defender_hp~,
         extra_live=dmg_cache.extra_live,
+        pivot_bench=if attacker_is_me { my_pivot } else { opp_pivot },
+        my_team_base~,
+        opp_team_base~,
       )
     }
   },
@@ -2484,6 +2526,8 @@ pub fn transition_with_cache(
     state.opp_fresh,
     my_action,
     opp_action,
+    my_before=state.my_active,
+    opp_before=state.opp_active,
   )
 }
 
@@ -2492,10 +2536,12 @@ pub fn transition_with_cache(
 /// `Switch(i)` pass through with `false`. Keeps the main transition dispatch
 /// minimal — same-turn mega is handled as "this side's attack runs on mega
 /// stats" with a side-effect flag to flip `*_mega_used` / `*_megaed`.
-fn normalize_action(a : ActionKind) -> (ActionKind, Bool) {
+fn normalize_action(a : ActionKind) -> (ActionKind, Bool, Int) {
   match a {
-    Mega(mi) => (UseMove(mi), true)
-    other => (other, false)
+    Mega(mi) => (UseMove(mi), true, -1)
+    SelfSwitch(mi, bench) => (UseMove(mi), false, bench)
+    MegaSelfSwitch(mi, bench) => (UseMove(mi), true, bench)
+    other => (other, false, -1)
   }
 }
 
@@ -2532,7 +2578,8 @@ fn action_accuracy(
 ) -> Int {
   match action {
     Switch(_) => 100
-    UseMove(mi) | Mega(mi) => team[active].moves[mi].accuracy
+    UseMove(mi) | Mega(mi) | SelfSwitch(mi, _) | MegaSelfSwitch(mi, _) =>
+      team[active].moves[mi].accuracy
   }
 }
 
@@ -2597,7 +2644,7 @@ fn attempt_accuracy(
   }
   let skips = match action {
     Switch(_) => false
-    UseMove(mi) | Mega(mi) => {
+    UseMove(mi) | Mega(mi) | SelfSwitch(mi, _) | MegaSelfSwitch(mi, _) => {
       let mv = attacker_team[attacker_active].moves[mi]
       let lock = if attacker_is_me { state.my_two_turn } else { state.opp_two_turn }
       if two_turn_is_charging(mv.name, state.weather, lock, mi) {
@@ -3145,6 +3192,7 @@ pub fn attempt_turn_with_cache(
         // transition 側が先に同じ開始値から決めていても結果は同じ。
         let settled = with_turn_fresh(
           ns, state.my_fresh, state.opp_fresh, my_action, opp_action,
+          my_before=state.my_active, opp_before=state.opp_active,
         )
         // こだわりスカーフの固定。スカーフ以外で前後が -1 なら同じ state。
         // リチャージはターン開始のフラグを見る (clear 後の結果は false)。
@@ -3337,7 +3385,7 @@ fn partial_act_outcomes(
   dmg_cache : DamageCache,
   idle_action : ActionKind,
 ) -> Array[(Double, SwitchingGameState)] {
-  let (core, mega_trigger) = normalize_action(action)
+  let (core, mega_trigger, pivot_bench) = normalize_action(action)
   let my_status_copy = state.my_status.copy()
   let opp_status_copy = state.opp_status.copy()
   let my_hps = state.my_hps.copy()
@@ -3856,6 +3904,7 @@ fn partial_act_outcomes(
         defender_team=defender_team_eff,
         pre_dmg_defender_hp~,
         extra_live=dmg_cache.extra_live,
+        pivot_bench~,
       )
     }
   }
@@ -4480,6 +4529,14 @@ pub fn alive_actions(
   }
   let moves = team[active].moves
   let out : Array[ActionKind] = []
+  let benches : Array[Int] = []
+  if active_alive && can_switch {
+    for i in 0..<hps.length() {
+      if i != active && hps[i] > 0 {
+        benches.push(i)
+      }
+    }
+  }
   if active_alive {
     for i in 0..<moves.length() {
       if last_resort_barred(moves, i, used_for_slot) {
@@ -4489,7 +4546,13 @@ pub fn alive_actions(
       if choice_lock >= 0 && i != choice_lock {
         continue
       }
-      out.push(UseMove(i))
+      if is_self_switch_move(moves[i].name) && benches.length() > 0 {
+        for b in benches {
+          out.push(SelfSwitch(i, b))
+        }
+      } else {
+        out.push(UseMove(i))
+      }
     }
   }
   if active_alive && can_mega(active, hps, team, mega_used) {
@@ -4500,7 +4563,13 @@ pub fn alive_actions(
       if choice_lock >= 0 && i != choice_lock {
         continue
       }
-      out.push(Mega(i))
+      if is_self_switch_move(moves[i].name) && benches.length() > 0 {
+        for b in benches {
+          out.push(MegaSelfSwitch(i, b))
+        }
+      } else {
+        out.push(Mega(i))
+      }
     }
   }
   // バインド中の生存アクティブは交代できない。ひんしの強制交代は残す。

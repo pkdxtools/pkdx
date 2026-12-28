@@ -147,6 +147,9 @@ priv enum TeamAction {
   TmUseMove(Int)
   TmMega(Int)
   TmSwitch(Int)
+  /// とんぼがえり / ボルトチェンジ / クイックターン。技 index と交代先。
+  TmSelfSwitch(Int, Int)
+  TmMegaSelfSwitch(Int, Int)
 }
 
 ///|
@@ -154,6 +157,61 @@ fn team_action_kind(a : TeamAction) -> ActionKind {
   match a {
     TmUseMove(i) | TmMega(i) => UseMove(i)
     TmSwitch(i) => Switch(i)
+    TmSelfSwitch(i, bench) => SelfSwitch(i, bench)
+    TmMegaSelfSwitch(i, bench) => MegaSelfSwitch(i, bench)
+  }
+}
+
+/// 命中後交代の控え index。通常行動は -1。
+fn tm_pivot_bench(action : TeamAction) -> Int {
+  match action {
+    TmSelfSwitch(_, bench) | TmMegaSelfSwitch(_, bench) => bench
+    _ => -1
+  }
+}
+
+/// 生きている控えのうち HP が最大のスロット。同点は小さい index。いなければ -1。
+fn mc_best_bench(active : Int, hps : Array[Int]) -> Int {
+  let mut best = -1
+  let mut best_hp = -1
+  for i in 0..<hps.length() {
+    if i != active && hps[i] > best_hp {
+      best_hp = hps[i]
+      best = i
+    }
+  }
+  best
+}
+
+/// greedy が返した通常攻撃を、交代できるときの自己交代行動へ寄せる。
+/// 控えがいない、交代できない、対象の技でないときはそのまま。
+fn mc_attach_pivot(
+  action : TeamAction,
+  active : Int,
+  team : Array[Combatant],
+  hps : Array[Int],
+  can_switch : Bool,
+) -> TeamAction {
+  if !can_switch || active < 0 || active >= team.length() {
+    return action
+  }
+  let idx = match action {
+    TmUseMove(i) | TmMega(i) => i
+    _ => -1
+  }
+  if idx < 0 || idx >= team[active].moves.length() {
+    return action
+  }
+  if !is_self_switch_move(team[active].moves[idx].name) {
+    return action
+  }
+  let bench = mc_best_bench(active, hps)
+  if bench < 0 {
+    return action
+  }
+  match action {
+    TmMega(_) => TmMegaSelfSwitch(idx, bench)
+    _ => TmSelfSwitch(idx, bench)
   }
 }
 
@@ -354,6 +412,18 @@ fn mc_apply_mega_action(
       }
       clear_traced_slot(traced, active)
       (TmUseMove(i), next, true, true)
+    }
+    TmMegaSelfSwitch(i, bench) => {
+      if !mc_side_can_mega(active, hps, base, mega_used) {
+        return (TmSelfSwitch(i, bench), base, mega_used, false)
+      }
+      let next = base.copy()
+      next[active] = mc_flatten_mega(next[active])
+      if active < protean.length() {
+        protean[active] = ""
+      }
+      clear_traced_slot(traced, active)
+      (TmSelfSwitch(i, bench), next, true, true)
     }
     other => (other, base, mega_used, false)
   }
@@ -2221,6 +2291,117 @@ fn record_protean_lock(
   }
 }
 
+priv struct McPivotCarry {
+  active : Int
+  confusion : Int
+  attract : Int
+  bind : Int
+  perish : Int
+  foe_attract : Int
+  foe_bind : Int
+}
+
+/// 命中した自己交代を、任意交代と同じ後処理で確定する。
+/// 外れた・ひんし・控えがいないときは引数をそのまま返す。
+fn mc_commit_self_switch(
+  connected : Bool,
+  bench : Int,
+  active : Int,
+  team : Array[Combatant],
+  hps : Array[Int],
+  status : Array[@model.StatusCondition],
+  ranks : Array[Int],
+  leech : Array[Bool],
+  protean : Array[String],
+  traced : Array[String],
+  flash : Array[Bool],
+  crit : Array[Int],
+  confusion : Int,
+  attract : Int,
+  bind : Int,
+  perish : Int,
+  prot : Array[Int],
+  two : Array[Int],
+  foe_attract : Int,
+  foe_bind : Int,
+  hazard_buf : Array[Int],
+  own_side : Bool,
+  weather : @model.Weather,
+  foe_team : Array[Combatant],
+  foe_active : Int,
+  foe_ranks : Array[Int],
+  base : Array[Combatant],
+  megaed : Array[Bool],
+  foe_base : Array[Combatant],
+  foe_megaed : Array[Bool],
+  foe_traced : Array[String],
+) -> McPivotCarry {
+  let keep = McPivotCarry::{
+    active, confusion, attract, bind, perish, foe_attract, foe_bind,
+  }
+  if !connected || bench < 0 || bench == active || bench >= hps.length() {
+    return keep
+  }
+  if hps[bench] <= 0 || active < 0 || active >= hps.length() || hps[active] <= 0 {
+    return keep
+  }
+  apply_regenerator_on_switch_out(
+    team[active].ability,
+    hps,
+    active,
+    combatant_max_hp(team[active]),
+  )
+  status[active] = reset_toxic_counter_on_switch(status[active])
+  if active < leech.length() {
+    leech[active] = false
+  }
+  if active < protean.length() {
+    protean[active] = ""
+  }
+  clear_traced_slot(traced, active)
+  clear_flash_fire_slot(flash, active)
+  clear_crit_boost_slot(crit, active)
+  if prot.length() > 0 {
+    prot[0] = 0
+  }
+  if prot.length() > 1 {
+    prot[1] = 0
+  }
+  if two.length() > 0 {
+    two[0] = -1
+  }
+  reset_ranks(ranks)
+  let entry_ko = mc_entry_hazards(
+    hazard_buf, own_side, team, bench, hps, status, ranks, weather,
+  )
+  if !entry_ko &&
+    bench < team.length() &&
+    foe_active >= 0 &&
+    foe_active < foe_team.length() {
+    apply_intimidate_on_entry(
+      team[bench].ability,
+      foe_team[foe_active].ability,
+      foe_ranks,
+      ranks,
+      target_type1=foe_team[foe_active].pokemon.type1,
+      target_type2=foe_team[foe_active].pokemon.type2,
+    )
+    apply_trace_after_switch(
+      base, bench, megaed, traced, ranks,
+      foe_base, foe_active, foe_megaed, foe_traced, foe_ranks,
+    )
+  }
+  McPivotCarry::{
+    active: bench,
+    confusion: 0,
+    attract: 0,
+    bind: 0,
+    perish: 0,
+    foe_attract: 0,
+    foe_bind: 0,
+  }
+}
+
 ///|
 /// Run a single team rollout trial. Returns own-side value in `[-1, +1]`:
 ///
@@ -2411,7 +2592,7 @@ pub fn team_rollout(
     opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
   )
   for _ in 0..<turn_limit {
-    let a_own = greedy_team_action(
+    let a_own_raw = greedy_team_action(
       own_active,
       own,
       own_hps,
@@ -2452,7 +2633,7 @@ pub fn team_rollout(
       extra_live~,
       foe_hps=opp_hps,
     )
-    let a_opp = greedy_team_action(
+    let a_opp_raw = greedy_team_action(
       opp_active,
       opp,
       opp_hps,
@@ -2493,6 +2674,50 @@ pub fn team_rollout(
       extra_live~,
       foe_hps=own_hps,
     )
+    let a_own = match a_own_raw {
+      Some(a) =>
+        Some(
+          mc_attach_pivot(
+            a,
+            own_active,
+            own,
+            own_hps,
+            bind_switch_free(
+              own_bind,
+              own[own_active],
+              false,
+              if own_active < own_protean_locked.length() {
+                own_protean_locked[own_active]
+              } else {
+                ""
+              },
+            ),
+          ),
+        )
+      None => None
+    }
+    let a_opp = match a_opp_raw {
+      Some(a) =>
+        Some(
+          mc_attach_pivot(
+            a,
+            opp_active,
+            opp,
+            opp_hps,
+            bind_switch_free(
+              opp_bind,
+              opp[opp_active],
+              false,
+              if opp_active < opp_protean_locked.length() {
+                opp_protean_locked[opp_active]
+              } else {
+                ""
+              },
+            ),
+          ),
+        )
+      None => None
+    }
     match (a_own, a_opp) {
       (None, _) => return -1.0
       (_, None) => return 1.0
@@ -2572,21 +2797,23 @@ pub fn team_rollout(
         let mut opp_attempt_acts = true
         let mut own_missed = false
         let mut opp_missed = false
+        let mut own_connected = false
+        let mut opp_connected = false
         // ひるみ (追加効果) のターン内フラグ。先攻の技の命中で後攻側に立つ (DP の `*_flinched` と同じ)。
         let mut own_flinch = false
         let mut opp_flinch = false
         // こおり: 両者が技を出し、こちらが凍っている / 相手の技が凍らせうるとき、解凍抽選と命中を
         // 行動時点 (Step 3) で振る (DP `freeze_roll_deferred` と同じ規則)。ここでは仮の値を置く。
         let own_thaws = match ao {
-          TmUseMove(mi) => mc_move_thaws_user(own[own_active], own[own_active].moves[mi])
+          TmUseMove(mi) | TmSelfSwitch(mi, _) => mc_move_thaws_user(own[own_active], own[own_active].moves[mi])
           _ => false
         }
         let opp_thaws = match ap {
-          TmUseMove(mi) => mc_move_thaws_user(opp[opp_active], opp[opp_active].moves[mi])
+          TmUseMove(mi) | TmSelfSwitch(mi, _) => mc_move_thaws_user(opp[opp_active], opp[opp_active].moves[mi])
           _ => false
         }
         let own_pending_on = match (ao, ap) {
-          (TmUseMove(mi), TmUseMove(mj)) =>
+          (TmUseMove(mi) | TmSelfSwitch(mi, _), TmUseMove(mj) | TmSelfSwitch(mj, _)) =>
             mc_freeze_deferred(
               own_status[own_active],
               own_start_recharging,
@@ -2624,7 +2851,7 @@ pub fn team_rollout(
           _ => false
         }
         let opp_pending_on = match (ao, ap) {
-          (TmUseMove(mi), TmUseMove(mj)) =>
+          (TmUseMove(mi) | TmSelfSwitch(mi, _), TmUseMove(mj) | TmSelfSwitch(mj, _)) =>
             mc_freeze_deferred(
               opp_status[opp_active],
               opp_start_recharging,
@@ -2674,7 +2901,7 @@ pub fn team_rollout(
           _ => own_active
         }
         match ao {
-          TmUseMove(mi) =>
+          TmUseMove(mi) | TmSelfSwitch(mi, _) =>
             if own_start_recharging {
               own_attempt_acts = false
             } else if own_pending_on {
@@ -2744,7 +2971,7 @@ pub fn team_rollout(
           _ => ()
         }
         match ap {
-          TmUseMove(mi) =>
+          TmUseMove(mi) | TmSelfSwitch(mi, _) =>
             if opp_start_recharging {
               opp_attempt_acts = false
             } else if opp_pending_on {
@@ -3025,11 +3252,11 @@ pub fn team_rollout(
         // Step 3: resolve moves honouring paralysis speed halving and skips.
         if !own_switches && !opp_switches {
           let mi_own = match ao {
-            TmUseMove(i) => i
+            TmUseMove(i) | TmSelfSwitch(i, _) => i
             _ => -1
           }
           let mi_opp = match ap {
-            TmUseMove(i) => i
+            TmUseMove(i) | TmSelfSwitch(i, _) => i
             _ => -1
           }
           let mv_own = own[own_active].moves[mi_own]
@@ -3218,6 +3445,7 @@ pub fn team_rollout(
                 extra_live~,
               )
               opp_hps[opp_active] = res_hp
+              own_connected = !res_immune
               if !res_immune && clears_user_hazards(mv_own.name) {
                 own_bind = 0
                 if own_active < own_leech_seeded.length() {
@@ -3359,6 +3587,29 @@ pub fn team_rollout(
                 return -1.0
               }
             }
+            let before_own_piv = stage_snapshot(herb_live, own_ranks)
+            let before_opp_piv = stage_snapshot(herb_live, opp_ranks)
+            let own_piv = mc_commit_self_switch(
+              own_connected, tm_pivot_bench(ao), own_active, own, own_hps, own_status,
+              own_ranks, own_leech_seeded, own_protean_locked, own_traced, own_flash_fire,
+              own_crit_boost, own_confusion, own_attract, own_bind, own_perish, own_prot,
+              own_two_buf, opp_attract, opp_bind, hazard_buf, true, weather_state[0],
+              opp, opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed, opp_traced,
+            )
+            own_active = own_piv.active
+            own_confusion = own_piv.confusion
+            own_attract = own_piv.attract
+            own_bind = own_piv.bind
+            own_perish = own_piv.perish
+            opp_attract = own_piv.foe_attract
+            opp_bind = own_piv.foe_bind
+            own = overlay_traced_team(own_base, own_traced, own_megaed)
+            opp = overlay_traced_team(opp_base, opp_traced, opp_megaed)
+            settle_pair_herbs(
+              herb_live, before_own_piv, before_opp_piv,
+              own, own_active, own_hps, own_ranks, own_item_consumed,
+              opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
+            )
             // こおり: 後攻 (opp) の遅らせた試行は先攻の技の結果を見てから振る。
             if opp_pending_on && opp_hps[opp_active] > 0 && own_hps[own_active] > 0 {
               if mc_attract_live(opp_attract, opp_hps[opp_active], own_hps[own_active]) &&
@@ -3494,6 +3745,7 @@ pub fn team_rollout(
                 extra_live~,
               )
               own_hps[own_active] = res_hp
+              opp_connected = !res_immune
               if !res_immune && clears_user_hazards(mv_opp.name) {
                 opp_bind = 0
                 if opp_active < opp_leech_seeded.length() {
@@ -3736,6 +3988,7 @@ pub fn team_rollout(
                 extra_live~,
               )
               own_hps[own_active] = res_hp
+              opp_connected = !res_immune
               if !res_immune && clears_user_hazards(mv_opp.name) {
                 opp_bind = 0
                 if opp_active < opp_leech_seeded.length() {
@@ -3877,6 +4130,29 @@ pub fn team_rollout(
                 return 1.0
               }
             }
+            let before_own_piv = stage_snapshot(herb_live, own_ranks)
+            let before_opp_piv = stage_snapshot(herb_live, opp_ranks)
+            let opp_piv = mc_commit_self_switch(
+              opp_connected, tm_pivot_bench(ap), opp_active, opp, opp_hps, opp_status,
+              opp_ranks, opp_leech_seeded, opp_protean_locked, opp_traced, opp_flash_fire,
+              opp_crit_boost, opp_confusion, opp_attract, opp_bind, opp_perish, opp_prot,
+              opp_two_buf, own_attract, own_bind, hazard_buf, false, weather_state[0],
+              own, own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed, own_traced,
+            )
+            opp_active = opp_piv.active
+            opp_confusion = opp_piv.confusion
+            opp_attract = opp_piv.attract
+            opp_bind = opp_piv.bind
+            opp_perish = opp_piv.perish
+            own_attract = opp_piv.foe_attract
+            own_bind = opp_piv.foe_bind
+            own = overlay_traced_team(own_base, own_traced, own_megaed)
+            opp = overlay_traced_team(opp_base, opp_traced, opp_megaed)
+            settle_pair_herbs(
+              herb_live, before_own_piv, before_opp_piv,
+              own, own_active, own_hps, own_ranks, own_item_consumed,
+              opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
+            )
             // こおり: 後攻 (own) の遅らせた試行は先攻の技の結果を見てから振る。
             if own_pending_on && own_hps[own_active] > 0 && opp_hps[opp_active] > 0 {
               if mc_attract_live(own_attract, own_hps[own_active], opp_hps[opp_active]) &&
@@ -4010,6 +4286,7 @@ pub fn team_rollout(
                 extra_live~,
               )
               opp_hps[opp_active] = res_hp
+              own_connected = !res_immune
               if !res_immune && clears_user_hazards(mv_own.name) {
                 own_bind = 0
                 if own_active < own_leech_seeded.length() {
@@ -4131,7 +4408,7 @@ pub fn team_rollout(
           }
         } else if !own_switches && !opp_entry_ko {
           let mi_own = match ao {
-            TmUseMove(i) => i
+            TmUseMove(i) | TmSelfSwitch(i, _) => i
             _ => -1
           }
           let mv_own = own[own_active].moves[mi_own]
@@ -4214,6 +4491,7 @@ pub fn team_rollout(
               extra_live~,
             )
             opp_hps[opp_active] = res_hp
+            own_connected = !res_immune
             if !res_immune && clears_user_hazards(mv_own.name) {
               own_bind = 0
               if own_active < own_leech_seeded.length() {
@@ -4334,7 +4612,7 @@ pub fn team_rollout(
           }
         } else if !opp_switches && !own_entry_ko {
           let mi_opp = match ap {
-            TmUseMove(i) => i
+            TmUseMove(i) | TmSelfSwitch(i, _) => i
             _ => -1
           }
           let mv_opp = opp[opp_active].moves[mi_opp]
@@ -4417,6 +4695,7 @@ pub fn team_rollout(
               extra_live~,
             )
             own_hps[own_active] = res_hp
+            opp_connected = !res_immune
             if !res_immune && clears_user_hazards(mv_opp.name) {
               opp_bind = 0
               if opp_active < opp_leech_seeded.length() {
@@ -4552,8 +4831,12 @@ pub fn team_rollout(
         }
         // 交代した側は次ターンが初行動。技を選んだ側は成否にかかわらず消費する。
         // None は None のまま (未指定の入力を追跡し始めない)。
-        own_fresh = fresh_after_switch(own_fresh_at_turn, own_switches)
-        opp_fresh = fresh_after_switch(opp_fresh_at_turn, opp_switches)
+        own_fresh = fresh_after_switch(
+          own_fresh_at_turn, own_switches || own_active != own_start_active,
+        )
+        opp_fresh = fresh_after_switch(
+          opp_fresh_at_turn, opp_switches || opp_active != opp_start_active,
+        )
         // スカーフの固定。交代後の active を渡しても Switch は -1。技のときは
         // active は変わっていない。リチャージ開始ターンは前の固定を残す。
         own_choice = choice_lock_after_action(
@@ -4599,6 +4882,43 @@ pub fn team_rollout(
             opp, opp_active, opp_item_consumed, opp_confusion,
           )
         }
+        let before_own_eot = stage_snapshot(herb_live, own_ranks)
+        let before_opp_eot = stage_snapshot(herb_live, opp_ranks)
+        let own_eot = mc_commit_self_switch(
+          own_connected, tm_pivot_bench(ao), own_active, own, own_hps, own_status,
+          own_ranks, own_leech_seeded, own_protean_locked, own_traced, own_flash_fire,
+          own_crit_boost, own_confusion, own_attract, own_bind, own_perish, own_prot,
+          own_two_buf, opp_attract, opp_bind, hazard_buf, true, weather_state[0],
+          opp, opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed, opp_traced,
+        )
+        own_active = own_eot.active
+        own_confusion = own_eot.confusion
+        own_attract = own_eot.attract
+        own_bind = own_eot.bind
+        own_perish = own_eot.perish
+        opp_attract = own_eot.foe_attract
+        opp_bind = own_eot.foe_bind
+        let opp_eot = mc_commit_self_switch(
+          opp_connected, tm_pivot_bench(ap), opp_active, opp, opp_hps, opp_status,
+          opp_ranks, opp_leech_seeded, opp_protean_locked, opp_traced, opp_flash_fire,
+          opp_crit_boost, opp_confusion, opp_attract, opp_bind, opp_perish, opp_prot,
+          opp_two_buf, own_attract, own_bind, hazard_buf, false, weather_state[0],
+          own, own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed, own_traced,
+        )
+        opp_active = opp_eot.active
+        opp_confusion = opp_eot.confusion
+        opp_attract = opp_eot.attract
+        opp_bind = opp_eot.bind
+        opp_perish = opp_eot.perish
+        own_attract = opp_eot.foe_attract
+        own_bind = opp_eot.foe_bind
+        own = overlay_traced_team(own_base, own_traced, own_megaed)
+        opp = overlay_traced_team(opp_base, opp_traced, opp_megaed)
+        settle_pair_herbs(
+          herb_live, before_own_eot, before_opp_eot,
+          own, own_active, own_hps, own_ranks, own_item_consumed,
+          opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
+        )
         // Step 4: end-of-turn — Gen9 公式順序で適用する。DP 側 `apply_eot`
         // (switching_game_effects.mbt) と同じ順序を保つことで、MC と DP の
         // 意味論 parity を保証する。順序:

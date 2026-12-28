@@ -78,7 +78,7 @@ pub fn fresh_after_action(current : Bool?, action : ActionKind) -> Bool? {
     Some(_) =>
       match action {
         Switch(_) => Some(true)
-        UseMove(_) | Mega(_) => Some(false)
+        UseMove(_) | Mega(_) | SelfSwitch(_) | MegaSelfSwitch(_) => Some(false)
       }
   }
 }
@@ -101,11 +101,32 @@ pub fn with_turn_fresh(
   opp_start : Bool?,
   my_action : ActionKind,
   opp_action : ActionKind,
+  my_before? : Int = -1,
+  opp_before? : Int = -1,
 ) -> SwitchingGameState {
   {
     ..state,
-    my_fresh: fresh_after_action(my_start, my_action),
-    opp_fresh: fresh_after_action(opp_start, opp_action),
+    my_fresh: fresh_after_resolved(my_start, my_action, my_before, state.my_active),
+    opp_fresh: fresh_after_resolved(opp_start, opp_action, opp_before, state.opp_active),
+  }
+}
+
+///|
+/// 自己交代は、実際に場が入れ替わった枝だけ初行動にする。外れは技の消費。
+fn fresh_after_resolved(
+  start : Bool?,
+  action : ActionKind,
+  before : Int,
+  after : Int,
+) -> Bool? {
+  match action {
+    SelfSwitch(_) | MegaSelfSwitch(_) =>
+      if before >= 0 {
+        fresh_after_switch(start, after != before)
+      } else {
+        fresh_after_action(start, action)
+      }
+    _ => fresh_after_action(start, action)
   }
 }
 
@@ -118,9 +139,16 @@ pub fn settle_fresh_outcomes(
   opp_start : Bool?,
   my_action : ActionKind,
   opp_action : ActionKind,
+  my_before? : Int = -1,
+  opp_before? : Int = -1,
 ) -> Array[(Double, SwitchingGameState)] {
   outs.map(fn(pair) {
     let (p, s) = pair
-    (p, with_turn_fresh(s, my_start, opp_start, my_action, opp_action))
+    (
+      p,
+      with_turn_fresh(
+        s, my_start, opp_start, my_action, opp_action, my_before~, opp_before~,
+      ),
+    )
   })
 }

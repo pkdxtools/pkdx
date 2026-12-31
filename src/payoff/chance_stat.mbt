@@ -2,9 +2,12 @@
 /// 本文に百分率がある能力変化。
 ///
 /// champout `c58cd0e` の `WAZAINFO_SYN_*`。能力は A/B/C/D/S（index 0..4）。
-/// 対象 0 は自分、1 は相手。命中・回避の低下（だくりゅう、ナイトバースト）は
-/// ランクを持たないので入れない。available=0 の技も入れない。
-/// ３ぼんのやの急所率 +1 は能力ランクではない。
+/// 対象 0 は自分、1 は相手。`chance_stat_spec` はダブルも読むので命中・回避は
+/// 入れない。シングルだけ `chance_stat_spec_singles` が だくりゅう（30%）と
+/// ナイトバースト（40%）の命中 -1 を足す。available=0 の技
+/// （オクタンほう、どろばくだん、ミラーショット、グラスミキサー）は入れない。
+/// ３ぼんのやの急所率 +1 は能力ランクではない。てんのめぐみは tokusei に無く、
+/// 既存の確率つき能力変化と同じく確率を倍にしない。
 ///
 /// 確率が 1 未満の追加効果は、ダブルでは `branch_secondary` のときだけ枝を分ける。
 /// ちからずくはダメージ技の追加効果を外し、エンジンが追加効果と数えない技だけ
@@ -54,6 +57,50 @@ fn chance_stat_spec(name : String) -> (Int, Int, Array[(Int, Int)])? {
 }
 
 ///|
+/// シングルの確率つき命中低下。champout available = 1 かつ M-D 本文:
+/// だくりゅう `WAZAINFO_SYN_330` 30%、ナイトバースト `WAZAINFO_SYN_539` 40%。
+/// どちらも相手の命中を 1 段階下げる。ダブルの `chance_stat_spec` には載せない。
+fn chance_acc_drop_spec(name : String) -> (Int, Int, Array[(Int, Int)])? {
+  if name == "だくりゅう" {
+    Some((30, 1, [(ACC_STAT, -1)]))
+  } else if name == "ナイトバースト" {
+    Some((40, 1, [(ACC_STAT, -1)]))
+  } else {
+    None
+  }
+}
+
+///|
+fn chance_stat_spec_singles(name : String) -> (Int, Int, Array[(Int, Int)])? {
+  match chance_stat_spec(name) {
+    Some(s) => Some(s)
+    None => chance_acc_drop_spec(name)
+  }
+}
+
+///|
+fn roster_has_chance_acc_drop(
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Bool {
+  for mon in my {
+    for mv in mon.moves {
+      if chance_acc_drop_spec(mv.name) is Some(_) {
+        return true
+      }
+    }
+  }
+  for mon in opp {
+    for mv in mon.moves {
+      if chance_acc_drop_spec(mv.name) is Some(_) {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
 /// 相手への単一低下だけ。自分上昇と複数変化は `None`。
 fn chance_stat_of(name : String) -> (Int, Int)? {
   match chance_stat_spec(name) {
@@ -70,7 +117,17 @@ fn chance_stat_of(name : String) -> (Int, Int)? {
 
 ///|
 fn move_with_sheer_chance(mv : @model.Move) -> @model.Move {
-  if chance_stat_spec(mv.name) is None {
+  move_with_sheer_chance_spec(mv, chance_stat_spec(mv.name) is Some(_))
+}
+
+///|
+fn move_with_sheer_chance_singles(mv : @model.Move) -> @model.Move {
+  move_with_sheer_chance_spec(mv, chance_stat_spec_singles(mv.name) is Some(_))
+}
+
+///|
+fn move_with_sheer_chance_spec(mv : @model.Move, listed : Bool) -> @model.Move {
+  if !listed {
     return mv
   }
   if @damage.move_has_sheer_force_effect(mv) {
@@ -161,7 +218,7 @@ fn maybe_apply_chance_stat_fanout(
   if mv.power > 0 && lost <= 0 {
     return [(1.0, state)]
   }
-  match chance_stat_spec(mv.name) {
+  match chance_stat_spec_singles(mv.name) {
     None => [(1.0, state)]
     Some((chance, tgt, pairs)) => {
       if chance <= 0 || ability_strips_secondaries(attacker.ability) {
@@ -327,7 +384,7 @@ fn apply_mc_v130(
       }
     }
   }
-  match (chance_stat_spec(mv.name), rng) {
+  match (chance_stat_spec_singles(mv.name), rng) {
     (None, _) => ()
     (_, None) => ()
     (Some((chance, tgt, pairs)), Some(r)) => {

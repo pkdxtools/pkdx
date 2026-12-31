@@ -120,7 +120,8 @@ fn apply_opp_rank_drop(
 ///|
 /// シングルの確定の命中・回避変化。名前で判定し、ダブルは呼ばない。
 /// どろかけはダメージ技の追加効果なので、HP 減少・ちからずく・りんぷんで落とす。
-/// だくりゅう / ナイトバーストの確率ダウンは入れない。
+/// だくりゅう / ナイトバーストの確率ダウンは `chance_stat.mbt` のシングル経路。
+/// きりばらいは命中した変化技として相手の回避を 1 段階下げる。
 fn apply_acc_eva_effects(
   self_ranks : Array[Int],
   opp_ranks : Array[Int],
@@ -136,7 +137,8 @@ fn apply_acc_eva_effects(
     mv.name != "ちいさくなる" &&
     mv.name != "とぐろをまく" &&
     mv.name != "あまいかおり" &&
-    mv.name != "どろかけ" {
+    mv.name != "どろかけ" &&
+    mv.name != "きりばらい" {
     return
   }
   pad_ranks7(self_ranks)
@@ -162,6 +164,12 @@ fn apply_acc_eva_effects(
       !ability_blocks_secondary(defender_ability) {
       apply_opp_rank_drop(
         opp_ranks, defender_ability, ACC_STAT, -1, defender_type1, defender_type2,
+      )
+    }
+  } else if mv.name == "きりばらい" {
+    if opp_alive {
+      apply_opp_rank_drop(
+        opp_ranks, defender_ability, EVA_STAT, -1, defender_type1, defender_type2,
       )
     }
   }

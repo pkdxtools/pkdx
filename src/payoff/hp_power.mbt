@@ -142,6 +142,10 @@ fn arm_v130_cache(
   let f = roster_v130_flags(my, opp)
   cache.hp_scale = f.hp
   cache.extra_live = f.extra
+  // シングルだけ。だくりゅう / ナイトバーストはダブルの chance_stat_spec に無い。
+  if cache.extra_live == 0 && roster_has_chance_acc_drop(my, opp) {
+    cache.extra_live = 1
+  }
 }
 
 ///|
@@ -154,6 +158,7 @@ fn payoff_scaled_move(
   def_hp : Int,
   hp_live : Int,
   extra_live : Int,
+  acc_chance? : Bool = false,
 ) -> @model.Move {
   let mut out = mv
   if hp_live != 0 {
@@ -164,7 +169,11 @@ fn payoff_scaled_move(
     out = move_with_hp_power(out, ac, amax, dc, dmax)
   }
   if extra_live != 0 && ability_strips_secondaries(atk.ability) {
-    out = move_with_sheer_chance(out)
+    out = if acc_chance {
+      move_with_sheer_chance_singles(out)
+    } else {
+      move_with_sheer_chance(out)
+    }
   }
   out
 }

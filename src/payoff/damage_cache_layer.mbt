@@ -905,6 +905,7 @@ fn damage_variants_cached(
     )
     let scaled = payoff_scaled_move(
       mv, atk_for_scale, def_for_scale, atk_hp, def_hp, cache.hp_scale, cache.extra_live,
+      acc_chance=true,
     )
     if scaled.power != mv.power {
       let hk : HpVarKey = { key, power: scaled.power }

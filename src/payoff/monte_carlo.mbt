@@ -117,7 +117,9 @@ pub fn pick_best_move(
     let mv_calc = if hp_live == 0 && extra_live == 0 {
       mv
     } else {
-      payoff_scaled_move(mv, atk_for_calc, dfn_eff, atk_hp, def_hp, hp_live, extra_live)
+      payoff_scaled_move(
+        mv, atk_for_calc, dfn_eff, atk_hp, def_hp, hp_live, extra_live, acc_chance=true,
+      )
     }
     let input = build_input_with_ranks(
       atk_for_calc,

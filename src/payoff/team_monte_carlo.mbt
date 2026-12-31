@@ -102,7 +102,9 @@ fn best_expected_damage(
     let mv_calc = if hp_live == 0 && extra_live == 0 {
       mv
     } else {
-      payoff_scaled_move(mv, atk_for_calc, dfn_eff, atk_hp, def_hp, hp_live, extra_live)
+      payoff_scaled_move(
+        mv, atk_for_calc, dfn_eff, atk_hp, def_hp, hp_live, extra_live, acc_chance=true,
+      )
     }
     let input = build_input_with_ranks(
       atk_for_calc,
@@ -1575,6 +1577,7 @@ fn team_perform_attack(
   } else {
     payoff_scaled_move(
       mv, atk_for_calc, defender_eff, attacker_hp, defender_hp, hp_live, extra_live,
+      acc_chance=true,
     )
   }
   let r_plain = @damage.calc_damage(
@@ -2455,7 +2458,12 @@ pub fn team_rollout(
   let herb_live = roster_stat_herb_live(own_in, opp_in)
   let v130 = roster_v130_flags(own_in, opp_in)
   let hp_live = v130.hp
-  let extra_live = v130.extra
+  let extra_live = if v130.extra != 0 ||
+    roster_has_chance_acc_drop(own_in, opp_in) {
+    1
+  } else {
+    0
+  }
   let own_status : Array[@model.StatusCondition] = Array::make(
     own.length(),
     @model.None,

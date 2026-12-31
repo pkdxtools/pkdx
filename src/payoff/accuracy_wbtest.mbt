@@ -134,20 +134,124 @@ test "交代は命中と回避のランクも0に戻す" {
 }
 
 ///|
-test "だくりゅうは命中ランクを下げない" {
+fn acc_drop_mass(mv : @model.Move) -> Double {
+  let wait = mk_move("てっぺき", "はがね", @model.Status, 0, accuracy=100)
+  let me = flch_cmb(flch_pokemon("自分", "みず", 160, 120), [mv], "")
+  let foe = flch_cmb(flch_pokemon("相手", "ノーマル", 160, 80), [wait], "")
+  let st = {
+    ..flch_state(160, 160, @model.None, @model.None),
+    my_ranks: [0, 0, 0, 0, 0, 0, 0],
+    opp_ranks: [0, 0, 0, 0, 0, 0, 0],
+  }
+  let cache = new_damage_cache()
+  arm_v130_cache(cache, [me], [foe])
+  let outs = attempt_turn_with_cache(st, UseMove(0), UseMove(0), [me], [foe], cache)
+  let mut mass = 0.0
+  for item in outs {
+    let (p, s) = item
+    if s.opp_ranks.length() > 5 && s.opp_ranks[5] == -1 {
+      mass = mass + p
+    }
+  }
+  mass
+}
+
+///|
+test "だくりゅうは命中すると 0.85×0.30 で相手の命中を1段階下げる" {
   let muddy = mk_move("だくりゅう", "みず", @model.Special, 90, accuracy=85)
+  let mass = acc_drop_mass(muddy)
+  assert_true((mass - 0.85 * 0.30).abs() < 1.0e-9)
+}
+
+///|
+test "ナイトバーストは命中すると 0.95×0.40 で相手の命中を1段階下げる" {
+  let night = mk_move("ナイトバースト", "あく", @model.Special, 90, accuracy=95)
+  let mass = acc_drop_mass(night)
+  assert_true((mass - 0.95 * 0.40).abs() < 1.0e-9)
+}
+
+///|
+test "だくりゅうの命中低下は HP 減少・ちからずく・りんぷんで落ちる" {
+  let muddy = mk_move("だくりゅう", "みず", @model.Special, 90, accuracy=100)
   let splash = mk_move("はねる", "ノーマル", @model.Status, 0, accuracy=101)
-  let me = acc_mon("自分", [muddy], spe=120)
+  let atk = flch_cmb(flch_pokemon("a", "みず", 160, 120), [muddy], "")
+  let def = flch_cmb(flch_pokemon("b", "ノーマル", 160, 80), [splash], "")
+  let st = {
+    ..flch_state(160, 160, @model.None, @model.None),
+    my_ranks: [0, 0, 0, 0, 0, 0, 0],
+    opp_ranks: [0, 0, 0, 0, 0, 0, 0],
+  }
+  let hit = maybe_apply_chance_stat_fanout(st, false, 0, atk, def, muddy, 40)
+  assert_eq(hit.length(), 2)
+  assert_true((hit[1].0 - 0.3).abs() < 1.0e-12)
+  assert_eq(hit[1].1.opp_ranks[5], -1)
+  let miss = maybe_apply_chance_stat_fanout(st, false, 0, atk, def, muddy, 0)
+  assert_eq(miss.length(), 1)
+  assert_eq(miss[0].1.opp_ranks[5], 0)
+  let sheer = flch_cmb(flch_pokemon("c", "みず", 160, 120), [muddy], "ちからずく")
+  let stripped = maybe_apply_chance_stat_fanout(st, false, 0, sheer, def, muddy, 40)
+  assert_eq(stripped.length(), 1)
+  let dust = flch_cmb(flch_pokemon("d", "ノーマル", 160, 80), [splash], "りんぷん")
+  let blocked = maybe_apply_chance_stat_fanout(st, false, 0, atk, dust, muddy, 40)
+  assert_eq(blocked.length(), 1)
+}
+
+///|
+test "きりばらいは命中で相手の回避を1段階下げる" {
+  let defog = mk_move("きりばらい", "ひこう", @model.Status, 0, accuracy=101)
+  let splash = mk_move("はねる", "ノーマル", @model.Status, 0, accuracy=101)
+  let hit = mk_move("たいあたり", "ノーマル", @model.Physical, 40, accuracy=80)
+  let me = acc_mon("自分", [defog, hit], spe=120)
   let foe = acc_mon("相手", [splash], spe=80)
+  let outs = attempt_turn_with_cache(
+    acc_state7(), UseMove(0), UseMove(0), [me], [foe], new_damage_cache(),
+  )
+  let after = outs[0].1
+  @debug.assert_eq(after.opp_ranks[6], -1)
+  @debug.assert_eq(
+    attempt_accuracy(after, UseMove(1), true, [me], [foe]),
+    100,
+  )
+}
+
+///|
+test "きりばらいはまもるで防がれると回避を下げない" {
+  let defog = mk_move("きりばらい", "ひこう", @model.Status, 0, accuracy=101)
+  let protect = mk_move("まもる", "ノーマル", @model.Status, 0, accuracy=101)
+  let me = acc_mon("自分", [defog], spe=80)
+  let foe = acc_mon("相手", [protect], spe=120)
   let outs = attempt_turn_with_cache(
     acc_state7(), UseMove(0), UseMove(0), [me], [foe], new_damage_cache(),
   )
   for item in outs {
     let (_, s) = item
-    if s.opp_ranks.length() > 5 {
-      @debug.assert_eq(s.opp_ranks[5], 0)
-    }
+    @debug.assert_eq(s.opp_ranks[6], 0)
   }
+}
+
+///|
+test "MC: きりばらいのあと相手の回避ランクが下がる" {
+  let defog = mk_move("きりばらい", "ひこう", @model.Status, 0, accuracy=101)
+  let splash = mk_move("はねる", "ノーマル", @model.Status, 0, accuracy=101)
+  let me = acc_mon("自分", [defog])
+  let foe = acc_mon("相手", [splash])
+  let atk_ranks = [0, 0, 0, 0, 0, 0, 0]
+  let def_ranks = [0, 0, 0, 0, 0, 0, 0]
+  apply_acc_eva_effects(
+    atk_ranks, def_ranks, true, defog, "", "", 0,
+  )
+  @debug.assert_eq(def_ranks[6], -1)
+  @debug.assert_eq(
+    mc_attempt_accuracy(
+      me,
+      mk_move("たいあたり", "ノーマル", @model.Physical, 40, accuracy=80),
+      foe,
+      @model.Weather::None,
+      attacker_ranks=atk_ranks,
+      defender_ranks=def_ranks,
+    ),
+    100,
+  )
 }
 
 ///|
@@ -167,4 +271,62 @@ test "MC: かげぶんしんのあと相手の命中判定が回避ランクを�
     defender_ranks=[0, 0, 0, 0, 0, 0, 1],
   )
   @debug.assert_eq(ranked, 60)
+}
+
+///|
+fn acc_mc_drop_count(
+  mv : @model.Move,
+  atk_ability : String,
+  def_ability : String,
+  hp_lost : Int,
+  extra_live : Int,
+  n : Int,
+) -> Int {
+  let mut low = 0
+  let mut s = 1UL
+  for _i = 0; _i < n; _i = _i + 1 {
+    let atk_ranks = [0, 0, 0, 0, 0, 0, 0]
+    let def_ranks = [0, 0, 0, 0, 0, 0, 0]
+    team_apply_post_hit(
+      [200],
+      0,
+      atk_ranks,
+      [false],
+      [@model.None],
+      [-1],
+      [crash_mon("Atk", [mv], 200, ability=atk_ability)],
+      [200],
+      0,
+      def_ranks,
+      [false],
+      [crash_mon("Def", [im_tackle()], 200, ability=def_ability)],
+      [false],
+      [@model.Weather::None],
+      [0],
+      [@model.Field::None],
+      [0],
+      mv,
+      40,
+      hp_lost=hp_lost,
+      extra_live=extra_live,
+      rng=Some(seeded_rng(s)),
+    )
+    if def_ranks[5] < 0 {
+      low = low + 1
+    }
+    s = s + 1UL
+  }
+  low
+}
+
+///|
+test "MC: だくりゅうは命中で HP が減ると命中低下を抽選する" {
+  let muddy = mk_move("だくりゅう", "みず", @model.Special, 90, accuracy=85)
+  let n = 400
+  let hit = acc_mc_drop_count(muddy, "", "", 40, 1, n)
+  assert_true(hit > 80 && hit < 160)
+  assert_eq(acc_mc_drop_count(muddy, "", "", 0, 1, n), 0)
+  assert_eq(acc_mc_drop_count(muddy, "ちからずく", "", 40, 1, n), 0)
+  assert_eq(acc_mc_drop_count(muddy, "", "りんぷん", 40, 1, n), 0)
+  assert_eq(acc_mc_drop_count(muddy, "", "", 40, 0, n), 0)
 }

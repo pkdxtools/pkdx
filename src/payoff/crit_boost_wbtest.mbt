@@ -125,6 +125,7 @@ test "crit boost (double): きあいだめ marks the origin slot; ドラゴン�
     chosen: Some(@doubles.MyRight),
     priority: 0,
     speed: 0,
+    pivot_squad: -1,
   }
   // 排他は受け手 (味方・右) の揮発で見る (Showdown dragoncheer.onStart)。使用者の
   // きあいだめは味方に効かないので、味方 (右) は未付与なので 1 が付く。
@@ -269,6 +270,7 @@ test "crit boost (double): an ally switch moves the boost with the Pokémon; a f
     chosen: Some(@doubles.MyRight),
     priority: 0,
     speed: 0,
+    pivot_squad: -1,
   }
   commit_ally_switch(s, actor, true)
   assert_eq(s.crit[0], 1)
@@ -342,6 +344,7 @@ test "crit boost (double): the sampled rollout applies きあいだめ to the us
     chosen: None,
     priority: 0,
     speed: 150,
+    pivot_squad: -1,
   }
   resolve_actor_sampled(new_double_eval(), state, actor, seeded_rng(3), my, opp)
   assert_eq(state.crit[0], 2)

@@ -166,6 +166,7 @@ test "ダブル: 命中判定は攻撃側の命中と防御側の回避を読む
     chosen: Some(@doubles.FoeLeft),
     priority: 0,
     speed: 120,
+    pivot_squad: -1,
   }
   assert_true((double_hit_probability(state, actor, @doubles.FoeLeft, 80) - 0.8).abs() < 1.0e-12)
   set_rank(state, 2, EVA_STAT, 1)
@@ -228,6 +229,7 @@ test "ダブル: ナイトバーストは命中低下を抽選する" {
     chosen: Some(@doubles.FoeLeft),
     priority: 0,
     speed: 100,
+    pivot_squad: -1,
   }
   let p = branch_double_chance(
     state, actor, @doubles.FoeLeft, night, atk, def, 20, my, opp, true,
@@ -255,6 +257,7 @@ test "ダブル: だくりゅうの命中低下はちからずくとりんぷん
     chosen: None,
     priority: 0,
     speed: 120,
+    pivot_squad: -1,
   }
   let yes = copy_field(state)
   assert_true(

@@ -169,6 +169,8 @@ fn legal_slot_actions(
   for i in 0..<mon.moves.length() {
     let mv = mon.moves[i]
     let code = code_at(targets, i)
+    let benches = living_bench_indices(bench)
+    let pivot = is_double_pivot_move(mv.name)
     if @doubles.double_target_chooses(code) {
       for slot in scan_slots() {
         let hit = @doubles.double_slots_hit(
@@ -177,19 +179,15 @@ fn legal_slot_actions(
         match hit {
           @doubles.Struck(xs) =>
             if xs.length() == 1 && xs[0] == slot {
-              actions.push(@doubles.UseOn(i, slot))
-              if can_mega {
-                actions.push(@doubles.MegaOn(i, slot))
-              }
+              push_pivot_or_plain(
+                actions, i, Some(slot), can_mega, pivot, benches,
+              )
             }
           _ => ()
         }
       }
     } else {
-      actions.push(@doubles.Use(i))
-      if can_mega {
-        actions.push(@doubles.Mega(i))
-      }
+      push_pivot_or_plain(actions, i, None, can_mega, pivot, benches)
     }
   }
   for i in 0..<bench.length() {
@@ -221,6 +219,7 @@ fn plan_for(
     chosen,
     priority: 0,
     speed: 0,
+    pivot_squad: -1,
   }
   strike_plan(state, actor, my, opp)
 }
@@ -393,6 +392,42 @@ fn best_attack_score(
           my,
           opp,
         )
+      @doubles.UseSwitch(i, _) =>
+        score_move_at(
+          cache, state, is_me, squad, mon, slot, i, None, targets, my, opp,
+        )
+      @doubles.UseOnSwitch(i, chosen, _) =>
+        score_move_at(
+          cache, state, is_me, squad, mon, slot, i, Some(chosen), targets, my, opp,
+        )
+      @doubles.MegaSwitch(i, _) =>
+        score_move_at(
+          cache,
+          state,
+          is_me,
+          squad,
+          effective_combatant(mon, true),
+          slot,
+          i,
+          None,
+          targets,
+          my,
+          opp,
+        )
+      @doubles.MegaOnSwitch(i, chosen, _) =>
+        score_move_at(
+          cache,
+          state,
+          is_me,
+          squad,
+          effective_combatant(mon, true),
+          slot,
+          i,
+          Some(chosen),
+          targets,
+          my,
+          opp,
+        )
       @doubles.BenchTo(_) => 0.0
     }
     match action {
@@ -520,6 +555,52 @@ fn pick_slot_action(
           mega_sc = sc
         }
       }
+      @doubles.UseSwitch(mv, _) => {
+        let sc = score_move_at(
+          cache, state, is_me, squad, mon, slot, mv, None, mine, my, opp,
+        )
+        if plain_i < 0 || sc > plain_sc {
+          plain_i = i
+          plain_sc = sc
+        }
+      }
+      @doubles.UseOnSwitch(mv, chosen, _) => {
+        let sc = score_move_at(
+          cache, state, is_me, squad, mon, slot, mv, Some(chosen), mine, my, opp,
+        )
+        if plain_i < 0 || sc > plain_sc {
+          plain_i = i
+          plain_sc = sc
+        }
+      }
+      @doubles.MegaSwitch(mv, _) => {
+        let sc = score_move_at(
+          cache, state, is_me, squad, mega_mon, slot, mv, None, mine, my, opp,
+        )
+        if mega_i < 0 || sc > mega_sc {
+          mega_i = i
+          mega_sc = sc
+        }
+      }
+      @doubles.MegaOnSwitch(mv, chosen, _) => {
+        let sc = score_move_at(
+          cache,
+          state,
+          is_me,
+          squad,
+          mega_mon,
+          slot,
+          mv,
+          Some(chosen),
+          mine,
+          my,
+          opp,
+        )
+        if mega_i < 0 || sc > mega_sc {
+          mega_i = i
+          mega_sc = sc
+        }
+      }
     }
   }
   let (move_i, move_sc) = if mega_i >= 0 && (plain_i < 0 || mega_sc > plain_sc) {
@@ -573,12 +654,9 @@ fn choose_side(
     )
   }
   let mut left = left0
-  match left {
-    Some(@doubles.BenchTo(i)) =>
-      if i >= 0 && i < occ.length() {
-        occ[i] = @doubles.Fainted
-      }
-    _ => ()
+  let claimed = double_action_bench_claim(left)
+  if claimed >= 0 && claimed < occ.length() {
+    occ[claimed] = @doubles.Fainted
   }
   let right_squad = state.pos[slot_index(right_slot)]
   let (right0, right_greedy) = if hp_at(state, right_slot) <= 0 ||
@@ -704,6 +782,42 @@ fn policy_action_score(
         my,
         opp,
       )
+    Some(@doubles.UseSwitch(i, _)) =>
+      score_move_at(
+        cache, state, is_me, squad, mon, slot, i, None, mine, my, opp,
+      )
+    Some(@doubles.UseOnSwitch(i, chosen, _)) =>
+      score_move_at(
+        cache, state, is_me, squad, mon, slot, i, Some(chosen), mine, my, opp,
+      )
+    Some(@doubles.MegaSwitch(i, _)) =>
+      score_move_at(
+        cache,
+        state,
+        is_me,
+        squad,
+        effective_combatant(mon, true),
+        slot,
+        i,
+        None,
+        mine,
+        my,
+        opp,
+      )
+    Some(@doubles.MegaOnSwitch(i, chosen, _)) =>
+      score_move_at(
+        cache,
+        state,
+        is_me,
+        squad,
+        effective_combatant(mon, true),
+        slot,
+        i,
+        Some(chosen),
+        mine,
+        my,
+        opp,
+      )
     _ => 0.0
   }
 }
@@ -737,11 +851,11 @@ fn push_policy_actor(
   all_targets : Array[Array[Int]],
   my : Array[Combatant],
   opp : Array[Combatant],
+  bench_ids : Array[Int],
 ) -> Unit {
   let (move_idx, chosen) = match action {
-    Some(@doubles.Use(i)) | Some(@doubles.Mega(i)) => (i, None)
-    Some(@doubles.UseOn(i, slot)) | Some(@doubles.MegaOn(i, slot)) => (i, Some(slot))
-    _ => return
+    Some(a) => (double_action_move_index(a), double_action_chosen(a))
+    None => return
   }
   let slot = acting_slot(is_me, is_left)
   if hp_at(state, slot) <= 0 {
@@ -762,6 +876,7 @@ fn push_policy_actor(
     chosen,
     priority: double_actor_priority(mon, mv),
     speed: double_speed_now(state, slot, mon),
+    pivot_squad: pivot_squad_of(action, bench_ids),
   })
 }
 
@@ -834,6 +949,9 @@ fn rollout_land(
   }
   if connected && mv.recharge {
     state.recharge_hit = 1
+  }
+  if connected {
+    state.pivot_hit = 1
   }
   on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)
@@ -911,6 +1029,7 @@ fn resolve_actor_sampled(
   actor_idx? : Int = 0,
 ) -> Unit {
   let origin = live_slot(state, actor)
+  state.pivot_hit = 0
   if state.effect_live != 0 && flag_at(state.flinched, slot_index(origin)) == 1 {
     sample_flinch_stop(state, actor, rng, my, opp)
     return
@@ -1082,6 +1201,7 @@ fn resolve_actor_sampled(
     }
   }
   finish_double_self(state, actor, dealt, landed, my, opp)
+  maybe_double_pivot(state, actor, my, opp)
 }
 
 ///|
@@ -1170,10 +1290,10 @@ fn play_policy_turn(
   apply_pending_entry_hazards(state, my, opp)
   fire_entry_intimidate(state, my, opp)
   let actors : Array[DoubleActor] = []
-  push_policy_actor(actors, state, true, true, my_left, my_targets, my, opp)
-  push_policy_actor(actors, state, true, false, my_right, my_targets, my, opp)
-  push_policy_actor(actors, state, false, true, opp_left, opp_targets, my, opp)
-  push_policy_actor(actors, state, false, false, opp_right, opp_targets, my, opp)
+  push_policy_actor(actors, state, true, true, my_left, my_targets, my, opp, my_ids)
+  push_policy_actor(actors, state, true, false, my_right, my_targets, my, opp, my_ids)
+  push_policy_actor(actors, state, false, true, opp_left, opp_targets, my, opp, opp_ids)
+  push_policy_actor(actors, state, false, false, opp_right, opp_targets, my, opp, opp_ids)
   if state.effect_live != 0 {
     state.flinched = 0
   }
@@ -1254,6 +1374,8 @@ fn expected_scripted_turn(
   finish : (DoubleFieldHp) -> Double,
 ) -> Double {
   let state = fresh_field(my, opp)
+  let my_ids = bench_squads(state, true)
+  let opp_ids = bench_squads(state, false)
   apply_switch(state, true, true, my_left)
   apply_switch(state, true, false, my_right)
   apply_switch(state, false, true, opp_left)
@@ -1261,10 +1383,10 @@ fn expected_scripted_turn(
   apply_pending_entry_hazards(state, my, opp)
   fire_entry_intimidate(state, my, opp)
   let actors : Array[DoubleActor] = []
-  push_mover(actors, true, true, my_left, my, my_targets, state)
-  push_mover(actors, true, false, my_right, my, my_targets, state)
-  push_mover(actors, false, true, opp_left, opp, opp_targets, state)
-  push_mover(actors, false, false, opp_right, opp, opp_targets, state)
+  push_mover(actors, true, true, my_left, my, my_targets, state, my_ids)
+  push_mover(actors, true, false, my_right, my, my_targets, state, my_ids)
+  push_mover(actors, false, true, opp_left, opp, opp_targets, state, opp_ids)
+  push_mover(actors, false, false, opp_right, opp, opp_targets, state, opp_ids)
   let orders = action_orders(actors)
   if orders.length() == 0 {
     settle_double_guard(state)

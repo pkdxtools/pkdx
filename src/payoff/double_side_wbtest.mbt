@@ -33,6 +33,7 @@ fn ds_actor(
     chosen,
     priority,
     speed,
+    pivot_squad: -1,
   }
 }
 

@@ -83,6 +83,8 @@ priv struct DoubleActor {
   chosen : @doubles.DoubleSlot?
   priority : Int
   speed : Int
+  // 命中後自己交代の行き先 squad。交代しない行動は -1。
+  pivot_squad : Int
 }
 
 ///|
@@ -148,6 +150,8 @@ priv struct DoubleFieldHp {
   mut recharge_next : Int
   // 今のターン中に、反動技が無効でなく守られずに命中したか（使用者が生存していれば付く）。
   mut recharge_hit : Int
+  // 今の行動で、自己交代技が無効でなく守られずに命中したか。
+  mut pivot_hit : Int
 }
 
 ///|
@@ -279,6 +283,7 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     recharge: s.recharge,
     recharge_next: s.recharge_next,
     recharge_hit: s.recharge_hit,
+    pivot_hit: s.pivot_hit,
     entered: copy_hp_row(s.entered),
     follow: copy_hp_row(s.follow),
     rage: copy_hp_row(s.rage),
@@ -1166,6 +1171,9 @@ fn land_and_continue(
   if connected && mv.recharge {
     state.recharge_hit = 1
   }
+  if connected {
+    state.pivot_hit = 1
+  }
   on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)
   let lost = if before > after { before - after } else { 0 }
@@ -1271,6 +1279,7 @@ fn resolve_one_hit(
 ) -> Double {
   if hit_idx >= pending.length() {
     finish_double_self(state, actors[actor_idx], dealt, landed, my, opp)
+    maybe_double_pivot(state, actors[actor_idx], my, opp)
     return turn_after(
       cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
     )
@@ -1437,6 +1446,7 @@ fn eval_actor_move(
   match strike_with_draw(state, actor, my, opp) {
     Miss => {
       finish_double_self(state, actor, 0, false, my, opp)
+      maybe_double_pivot(state, actor, my, opp)
       turn_after(
         cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
       )
@@ -1450,6 +1460,7 @@ fn eval_actor_move(
       let n = cands.length()
       if n == 0 {
         finish_double_self(state, actor, 0, false, my, opp)
+        maybe_double_pivot(state, actor, my, opp)
         turn_after(
           cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
@@ -1511,6 +1522,7 @@ fn eval_turn(
     return finish(state)
   }
   let actor = actors[actor_idx]
+  state.pivot_hit = 0
   let origin = live_slot(state, actor)
   if hp_at(state, origin) <= 0 {
     return turn_after(
@@ -1692,6 +1704,7 @@ fn push_mover(
   squad : Array[Combatant],
   targets : Array[Array[Int]],
   state : DoubleFieldHp,
+  bench_ids : Array[Int],
 ) -> Unit {
   let squad_idx = if is_left { 0 } else { 1 }
   let slot = if is_me {
@@ -1706,10 +1719,8 @@ fn push_mover(
     @doubles.FoeRight
   }
   let (move_idx, chosen) = match action {
-    Some(@doubles.Use(i)) | Some(@doubles.Mega(i)) => (i, None)
-    Some(@doubles.UseOn(i, chosen_slot)) | Some(@doubles.MegaOn(i, chosen_slot)) =>
-      (i, Some(chosen_slot))
-    _ => (-1, None)
+    Some(a) => (double_action_move_index(a), double_action_chosen(a))
+    None => (-1, None)
   }
   if move_idx < 0 {
     return
@@ -1735,6 +1746,7 @@ fn push_mover(
     chosen,
     priority: double_actor_priority(mon, mv),
     speed: double_speed_now(state, slot, mon),
+    pivot_squad: pivot_squad_of(action, bench_ids),
   })
 }
 
@@ -1793,6 +1805,7 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     recharge: 0,
     recharge_next: 0,
     recharge_hit: 0,
+    pivot_hit: 0,
     entered: guard_zeros(4),
     follow: Array::make(2, -1),
     rage: Array::make(2, -1),
@@ -1917,6 +1930,8 @@ fn resolve_opening_turn(
   opp_right : @doubles.DoubleAction?,
   branch_secondary? : Bool = true,
 ) -> (Double, DoubleFieldHp) {
+  let my_ids = bench_squads(state, true)
+  let opp_ids = bench_squads(state, false)
   apply_switch(state, true, true, my_left)
   apply_switch(state, true, false, my_right)
   apply_switch(state, false, true, opp_left)
@@ -1927,10 +1942,10 @@ fn resolve_opening_turn(
   apply_pending_entry_hazards(state, my, opp)
   fire_entry_intimidate(state, my, opp)
   let actors : Array[DoubleActor] = []
-  push_mover(actors, true, true, my_left, my, my_targets, state)
-  push_mover(actors, true, false, my_right, my, my_targets, state)
-  push_mover(actors, false, true, opp_left, opp, opp_targets, state)
-  push_mover(actors, false, false, opp_right, opp, opp_targets, state)
+  push_mover(actors, true, true, my_left, my, my_targets, state, my_ids)
+  push_mover(actors, true, false, my_right, my, my_targets, state, my_ids)
+  push_mover(actors, false, true, opp_left, opp, opp_targets, state, opp_ids)
+  push_mover(actors, false, false, opp_right, opp, opp_targets, state, opp_ids)
   let orders = action_orders(actors)
   if orders.length() == 0 {
     settle_double_guard(state)
@@ -1985,7 +2000,11 @@ fn side_joints(
     @doubles.Alive,
     false,
   )
-  expand_mega_joints(joints, has_mega_form(left), has_mega_form(right))
+  expand_pivot_joints(
+    expand_mega_joints(joints, has_mega_form(left), has_mega_form(right)),
+    left,
+    right,
+  )
 }
 
 ///|
@@ -1997,6 +2016,12 @@ fn translate_action(action : @doubles.DoubleAction?) -> @doubles.DoubleAction? {
     Some(@doubles.BenchTo(i)) => Some(@doubles.BenchTo(i))
     Some(@doubles.UseOn(i, slot)) => Some(@doubles.UseOn(i, flip_slot(slot)))
     Some(@doubles.MegaOn(i, slot)) => Some(@doubles.MegaOn(i, flip_slot(slot)))
+    Some(@doubles.UseSwitch(i, bench)) => Some(@doubles.UseSwitch(i, bench))
+    Some(@doubles.MegaSwitch(i, bench)) => Some(@doubles.MegaSwitch(i, bench))
+    Some(@doubles.UseOnSwitch(i, slot, bench)) =>
+      Some(@doubles.UseOnSwitch(i, flip_slot(slot), bench))
+    Some(@doubles.MegaOnSwitch(i, slot, bench)) =>
+      Some(@doubles.MegaOnSwitch(i, flip_slot(slot), bench))
   }
 }
 

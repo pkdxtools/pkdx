@@ -290,6 +290,7 @@ test "ロールアウト: 吸収で状態が付き、その後のほのおは 1.
     chosen: None,
     priority: 0,
     speed: 0,
+    pivot_squad: -1,
   }
   resolve_actor_sampled(cache, state, foe_actor, rng, my, opp)
   assert_true(state.my_hp[0] == 220)
@@ -304,6 +305,7 @@ test "ロールアウト: 吸収で状態が付き、その後のほのおは 1.
     chosen: None,
     priority: 0,
     speed: 0,
+    pivot_squad: -1,
   }
   resolve_actor_sampled(cache, state, mine, rng, my, opp)
   assert_true(before - state.opp_hp[0] == dff_lit_mean(holder, grass, fire))

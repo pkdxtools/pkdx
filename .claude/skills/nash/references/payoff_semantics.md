@@ -847,6 +847,8 @@ Showdown との差 (意図的):
 - 相手に効くペイロード: `status_effect` がある、`stat_effects` の `target != 0` がある、`healing` が `LeechSeed` か `PainSplit`。
 - 自分対象だけ (つるぎのまい の target 0)、天候、フィールド、相手へのペイロードが無い変化技 (まもる系の効果は `protect.mbt`。あく無効の対象ではない) は失敗させない。「には」は相手のあくポケモンに対して効かない、という意味に読んだ。
 - Showdown (`battle-actions.ts` `hitStepTryImmunity`, gen>=7) は `pranksterBoosted` かつ使用者に prankster かつ対象が味方でなく `getImmunity('prankster')` が無い (あく) ときに失敗する。自分対象は ally なので通る。この範囲は本文と一致する。未モデルの変化技まで Dark 免疫を広げる材料は本文に無いので、上のペイロードに限る。
+- すてゼリフは技データに相手への効果が無いので上の判定に入らず、あくにも効く（Showdown の prankster は通さない。本文の「変化技」には当たるので未一致）。シングル #307 と同じ扱いで、ダブルも揃えている。直すには判定の入力を増やし、シングルとダブルを同時に直す（要判断）。
+- ダブルは相手へ `stat_effects` を入れる変化技（いばる 等）にもあく無効の判定を掛けない。シングルは `status_move_fail_state` で掛ける。
 
 **サイコフィールド** (既存 G-3 を実効優先度に差し替えただけ):
 

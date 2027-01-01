@@ -1,5 +1,5 @@
 ///|
-/// ダブルの命中後自己交代。とんぼがえり / ボルトチェンジ / クイックターン。
+/// ダブルの命中後自己交代。とんぼがえり / ボルトチェンジ / クイックターン / すてゼリフ / バトンタッチ。
 
 ///|
 fn dss_four(
@@ -481,6 +481,11 @@ test "ダブルバトンタッチ: 長さ7のランク・こんらん・急所�
   assert_eq(direct.crit[0], 2)
   assert_eq(nibble_at(direct.attract, 0), 0)
   assert_eq(flag_at(direct.flash, 0), 0)
+  let plain_sw = fresh_field(my, opp)
+  plain_sw.confusion = with_nibble(plain_sw.confusion, 0, 4)
+  set_slot_squad(plain_sw, 0, 2)
+  assert_eq(plain_sw.pos[0], 2)
+  assert_eq(nibble_at(plain_sw.confusion, 0), 0)
   // ターン解決: まもるを抜け、ランクと急所ブーストを残して後攻は控えを殴る。
   crit_override(Some(false))
   let st = fresh_field(my, opp)
@@ -679,5 +684,113 @@ test "ダブルすてゼリフ・バトンタッチ: 刈り込みはすてゼリ
     dss_codes(), dss_codes(), NashSolverConfig::default(),
   )
   assert_true(v_bp > v_no)
+  crit_override(None)
+}
+
+///|
+test "ダブルすてゼリフ: 命中率 0 の外れ枝では低下も交代もしない" {
+  crit_override(Some(false))
+  let shot = mk_move("すてゼリフ", "あく", @model.Status, 0, accuracy=0)
+  let splash = mk_move("はねる", "ノーマル", @model.Status, 0)
+  let lead = dt_mon("Lead", "あく", 160, 80, 80, 40, 80, 200, shot)
+  let ally = dt_mon("Ally", "ノーマル", 160, 40, 80, 40, 80, 30, splash)
+  let bench0 = dt_mon("Bench0", "ノーマル", 160, 40, 80, 40, 80, 20, splash)
+  let bench1 = dt_mon("Bench1", "ノーマル", 160, 40, 80, 40, 80, 10, splash)
+  let foe = dt_mon("Foe", "ノーマル", 160, 40, 80, 40, 80, 40, splash)
+  let my = dss_four(lead, ally, bench0, bench1)
+  let opp = dss_four(foe, foe, foe, foe)
+  let (_, field) = de_open(
+    my, opp, dss_codes(), dss_codes(),
+    Some(@doubles.UseOnSwitch(0, @doubles.FoeLeft, 0)),
+    Some(@doubles.Use(0)), Some(@doubles.Use(0)), Some(@doubles.Use(0)),
+  )
+  assert_eq(field.pos[0], 0)
+  assert_eq(field_rank(field, 2, 0), 0)
+  assert_eq(field_rank(field, 2, 2), 0)
+  crit_override(None)
+}
+
+///|
+test "ダブルすてゼリフ: ロールアウトは外れた試行で低下も交代もせず、命中した試行だけ交代する" {
+  crit_override(Some(false))
+  let shot = mk_move("すてゼリフ", "あく", @model.Status, 0, accuracy=50)
+  let splash = mk_move("はねる", "ノーマル", @model.Status, 0)
+  let lead = dt_mon("Lead", "あく", 160, 80, 80, 40, 80, 200, shot)
+  let ally = dt_mon("Ally", "ノーマル", 160, 40, 80, 40, 80, 30, splash)
+  let bench0 = dt_mon("Bench0", "ノーマル", 160, 40, 80, 40, 80, 20, splash)
+  let bench1 = dt_mon("Bench1", "ノーマル", 160, 40, 80, 40, 80, 10, splash)
+  let foe = dt_mon("Foe", "ノーマル", 160, 40, 80, 40, 80, 40, splash)
+  let my = dss_four(lead, ally, bench0, bench1)
+  let opp = dss_four(foe, foe, foe, foe)
+  let actor : DoubleActor = {
+    is_me: true,
+    squad: 0,
+    slot: @doubles.MyLeft,
+    move_idx: 0,
+    target_code: 0,
+    chosen: Some(@doubles.FoeLeft),
+    priority: 0,
+    speed: 200,
+    pivot_squad: 2,
+  }
+  let mut hits = 0
+  let mut misses = 0
+  let mut seed = 1UL
+  while seed <= 40UL {
+    let s = fresh_field(my, opp)
+    resolve_actor_sampled(new_double_eval(), s, actor, seeded_rng(seed), my, opp)
+    if s.pos[0] == 2 {
+      hits = hits + 1
+      assert_eq(field_rank(s, 2, 0), -1)
+      assert_eq(field_rank(s, 2, 2), -1)
+    } else {
+      misses = misses + 1
+      assert_eq(s.pos[0], 0)
+      assert_eq(field_rank(s, 2, 0), 0)
+      assert_eq(field_rank(s, 2, 2), 0)
+    }
+    seed = seed + 1UL
+  }
+  assert_true(hits > 0)
+  assert_true(misses > 0)
+  crit_override(None)
+}
+
+///|
+test "ダブルすてゼリフ: いたずらごころでもあくに低下して交代する（シングルの判定と同じ。あく無効は未対応）" {
+  crit_override(Some(false))
+  let shot = dss_parting_shot()
+  let splash = mk_move("はねる", "ノーマル", @model.Status, 0)
+  let lead = { ..dt_mon("Lead", "あく", 160, 80, 80, 40, 80, 200, shot), ability: "いたずらごころ" }
+  let ally = dt_mon("Ally", "ノーマル", 160, 40, 80, 40, 80, 30, splash)
+  let bench0 = dt_mon("Bench0", "ノーマル", 160, 40, 80, 40, 80, 20, splash)
+  let bench1 = dt_mon("Bench1", "ノーマル", 160, 40, 80, 40, 80, 10, splash)
+  let dark = dt_mon("Dark", "あく", 160, 40, 80, 40, 80, 40, splash)
+  let my = dss_four(lead, ally, bench0, bench1)
+  let opp = dss_four(dark, dark, dark, dark)
+  assert_true(!status_move_fails_on_foe(lead, shot, dark, @model.Weather::None))
+  let (_, field) = de_open(
+    my, opp, dss_codes(), dss_codes(),
+    Some(@doubles.UseOnSwitch(0, @doubles.FoeLeft, 0)),
+    Some(@doubles.Use(0)), Some(@doubles.Use(0)), Some(@doubles.Use(0)),
+  )
+  assert_eq(field.pos[0], 2)
+  assert_eq(field_rank(field, 2, 0), -1)
+  assert_eq(field_rank(field, 2, 2), -1)
+  let actor : DoubleActor = {
+    is_me: true,
+    squad: 0,
+    slot: @doubles.MyLeft,
+    move_idx: 0,
+    target_code: 0,
+    chosen: Some(@doubles.FoeLeft),
+    priority: 0,
+    speed: 200,
+    pivot_squad: 2,
+  }
+  let s = fresh_field(my, opp)
+  resolve_actor_sampled(new_double_eval(), s, actor, seeded_rng(1), my, opp)
+  assert_eq(s.pos[0], 2)
+  assert_eq(field_rank(s, 2, 0), -1)
   crit_override(None)
 }

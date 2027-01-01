@@ -16,8 +16,10 @@
 /// ちからずくはひるみを外す。相手への確定能力低下 (対象 1) も追加効果として外す（`opp_drop_secondary_gated`、
 /// シングルと同じ SSoT）。自分への能力変化は残す。
 ///
-/// 能力変化は `stat_effects` の確定効果だけ。DB に chance は無く、
-/// 段階は 0..4（攻撃・防御・特攻・特防・素早さ）。命中・回避は足さない。
+/// 能力変化は `stat_effects` の確定効果と、名前で判定する命中・回避変化。
+/// `stat_effects` の段階は 0..4（攻撃・防御・特攻・特防・素早さ）。
+/// 命中・回避は `apply_acc_eva_effects`（かげぶんしん、ちいさくなる、とぐろをまく、
+/// あまいかおり、どろかけ、きりばらい）。範囲は当たった対象ごと。
 /// `target` 0 は自分（命中した技につき 1 回）、1 は当たったスロット
 /// （相手でも味方でも、そのスロット）。判定は `apply_stat_effects`。
 /// フラワーベールの味方は `flower_veil_blocks`（かたやぶりは味方のベールを消さない）。
@@ -69,7 +71,9 @@ fn with_flag(bits : Int, idx : Int, on : Bool) -> Int {
 
 ///|
 fn note_effect_move(mv : @model.Move, effect : Int, fresh : Int) -> (Int, Int) {
-  let e = if mv.flinch_chance > 0 || mv.stat_effects.length() > 0 {
+  let e = if mv.flinch_chance > 0 ||
+    mv.stat_effects.length() > 0 ||
+    is_acc_eva_move(mv.name) {
     1
   } else {
     effect
@@ -355,7 +359,7 @@ fn apply_self_stats(
   match move_of_actor(actor, my, opp) {
     None => ()
     Some(mv) => {
-      if !has_effect_target(mv, 0) {
+      if !has_effect_target(mv, 0) && !is_self_acc_eva_move(mv.name) {
         return
       }
       if mv.power > 0 && dealt <= 0 {
@@ -370,14 +374,21 @@ fn apply_self_stats(
       let mon = battle_mon(state, actor.is_me, actor.squad, my, opp)
       let ranks = read_ranks(state, idx)
       let dummy = Array::make(RANK_LEN, 0)
-      apply_stat_effects(
-        ranks,
-        dummy,
-        false,
-        move_for_target(mv, 0),
-        attacker_ability=mon.ability,
-        defender_ability="",
-      )
+      if has_effect_target(mv, 0) {
+        apply_stat_effects(
+          ranks,
+          dummy,
+          false,
+          move_for_target(mv, 0),
+          attacker_ability=mon.ability,
+          defender_ability="",
+        )
+      }
+      if is_self_acc_eva_move(mv.name) {
+        apply_acc_eva_effects(
+          ranks, dummy, false, mv, mon.ability, "", 0,
+        )
+      }
       write_ranks(state, idx, ranks)
       settle_double_slot(state, idx, before, my, opp)
     }
@@ -425,6 +436,47 @@ fn apply_struck_stats(
     move_for_target(opp_mv, 1),
     attacker_ability=atk.ability,
     defender_ability=seen.ability,
+    defender_type1=seen.pokemon.type1,
+    defender_type2=seen.pokemon.type2,
+  )
+  write_ranks(state, idx, opp_ranks)
+  settle_double_slot(state, idx, before, my, opp)
+}
+
+///|
+/// 当たった対象への確定の命中・回避変化。範囲は対象ごと。
+fn apply_double_acc_eva_struck(
+  state : DoubleFieldHp,
+  target : @doubles.DoubleSlot,
+  mv : @model.Move,
+  atk : Combatant,
+  def : Combatant,
+  lost : Int,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Unit {
+  if mv.name != "あまいかおり" && mv.name != "どろかけ" && mv.name != "きりばらい" {
+    return
+  }
+  if hp_at(state, target) <= 0 {
+    return
+  }
+  let idx = slot_index(target)
+  let seen = defender_for_mold_breaker(atk, def)
+  if flower_veil_blocks(state, idx, seen, my, opp) {
+    return
+  }
+  let before = rank_before(state, idx)
+  let dummy = Array::make(RANK_LEN, 0)
+  let opp_ranks = read_ranks(state, idx)
+  apply_acc_eva_effects(
+    dummy,
+    opp_ranks,
+    true,
+    mv,
+    atk.ability,
+    seen.ability,
+    lost,
     defender_type1=seen.pokemon.type1,
     defender_type2=seen.pokemon.type2,
   )
@@ -570,6 +622,9 @@ fn land_with_effects(
   let go0 = fn(s : DoubleFieldHp) -> Double {
     let proceed = fn(t : DoubleFieldHp) -> Double {
       apply_struck_stats(t, actors[actor_idx], target, mv, atk, def, lost, my, opp)
+      apply_double_acc_eva_struck(
+        t, target, mv, atk, def, lost, my, opp,
+      )
       branch_flinch(
         cache, t, actors, actor_idx, pending, hit_idx, my, opp, finish,
         branch_secondary, dealt, landed, target, mv, atk, def, lost,
@@ -712,6 +767,9 @@ fn rollout_connected_effects(
     )
   }
   apply_struck_stats(state, actor, target, mv, atk, def, lost, my, opp)
+  apply_double_acc_eva_struck(
+    state, target, mv, atk, def, lost, my, opp,
+  )
   sample_bind_stat(state, actor, target, mv, atk, def, lost, rng, my, opp)
   let fp = flinch_p_now(
     cache, state, actors, actor_idx, target, mv, atk, def, lost, my, opp,

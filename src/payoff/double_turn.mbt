@@ -17,7 +17,8 @@
 /// 体について `def_stage_for_move`）、16 ロールと連続技 variant はシングルと同じ
 /// `weighted_mean_floor` で 1 つの整数にする。命中は `accuracy/100` でその整数を
 /// 入れる枝と 0 の枝に分け、終端値を確率で平均する（ダメージに命中率を掛けて
-/// から 1 回引くのではない）。
+/// から 1 回引くのではない）。命中率は Showdown `hitStepAccuracy` で、
+/// 攻撃側スロットの命中ランクと防御側スロットの回避ランクを読む。範囲は対象ごと。
 ///
 /// target 0 で選んだ相手がすでにひんしのときは、生きている相手が 1 体ならそこへ
 /// 振り替える。champout `50e7233` の `wazatarget.json` / `btl_target_select.json`
@@ -39,7 +40,8 @@
 /// 相手右）と `opening_switch`（サイドチェンジ専用のカウンタ）。空なら全員 0。
 ///
 /// このゆびとまれ・いかりのこなといかくは `double_entry.mbt`。優先度は技の
-/// `priority` を `effective_priority` に通す。ランクはスロットの 5 段階。
+/// `priority` を `effective_priority` に通す。ランクはスロットの
+/// `[A, B, C, D, S, Acc, Eva]`。
 /// ダメージの攻撃側段階は、その技が参照する能力だけを渡す。
 /// サイドチェンジのあと、このゆびとまれの引きつけ先は使った体を追う。
 ///
@@ -64,7 +66,6 @@
 /// よびみずの引きつけは `drain_live`。ひらいしんと同じ経路。無い入力は判定しない。
 /// もらいび状態は `flash_live`。無い入力は判定しない。引き寄せも特攻上昇も無い。
 /// 入れないもの: ばけのかわ、
-/// 命中・回避ランク、
 /// てんのめぐみ（tokusei に無い）、接触特性、
 /// 最大 HP 反動、
 /// わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
@@ -1051,6 +1052,46 @@ fn hit_probability(accuracy : Int) -> Double {
 }
 
 ///|
+/// 対象ごとの命中。攻撃側スロットの命中ランクと防御側スロットの回避ランク。
+/// 命中 101 は必中。
+fn double_hit_probability(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  target : @doubles.DoubleSlot,
+  accuracy : Int,
+) -> Double {
+  if accuracy <= 0 || accuracy >= 101 {
+    return hit_probability(accuracy)
+  }
+  let origin = live_slot(state, actor)
+  let staged = accuracy_after_stages(
+    accuracy,
+    field_rank(state, slot_index(origin), ACC_STAT),
+    field_rank(state, slot_index(target), EVA_STAT),
+  )
+  hit_probability(staged)
+}
+
+///|
+/// 場を対象にする技。防御側の回避は無いので攻撃側の命中ランクだけを読む。
+fn double_side_hit_probability(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  accuracy : Int,
+) -> Double {
+  if accuracy <= 0 || accuracy >= 101 {
+    return hit_probability(accuracy)
+  }
+  let origin = live_slot(state, actor)
+  let staged = accuracy_after_stages(
+    accuracy,
+    field_rank(state, slot_index(origin), ACC_STAT),
+    0,
+  )
+  hit_probability(staged)
+}
+
+///|
 fn turn_after(
   cache : DoubleEvalCache,
   state : DoubleFieldHp,
@@ -1246,7 +1287,7 @@ fn resolve_one_hit(
     flash_nullifies(state, actor, target, my, opp) {
     1.0
   } else {
-    hit_probability(acc)
+    double_hit_probability(state, actor, target, acc)
   }
   if p <= 0.0 {
     return eval_turn(

@@ -2,9 +2,9 @@
 /// 本文に百分率がある能力変化。
 ///
 /// champout `c58cd0e` の `WAZAINFO_SYN_*`。能力は A/B/C/D/S（index 0..4）。
-/// 対象 0 は自分、1 は相手。`chance_stat_spec` はダブルも読むので命中・回避は
-/// 入れない。シングルだけ `chance_stat_spec_singles` が だくりゅう（30%）と
-/// ナイトバースト（40%）の命中 -1 を足す。available=0 の技
+/// 対象 0 は自分、1 は相手。`chance_stat_spec` はダブルも読む。
+/// だくりゅう（30%）と ナイトバースト（40%）の命中 -1 もここに載せる。
+/// available=0 の技
 /// （オクタンほう、どろばくだん、ミラーショット、グラスミキサー）は入れない。
 /// ３ぼんのやの急所率 +1 は能力ランクではない。てんのめぐみは tokusei に無く、
 /// 既存の確率つき能力変化と同じく確率を倍にしない。
@@ -51,6 +51,10 @@ fn chance_stat_spec(name : String) -> (Int, Int, Array[(Int, Int)])? {
     Some((70, 0, [(2, 1)]))
   } else if name == "げんしのちから" {
     Some((10, 0, [(0, 1), (1, 1), (2, 1), (3, 1), (4, 1)]))
+  } else if name == "だくりゅう" {
+    Some((30, 1, [(ACC_STAT, -1)]))
+  } else if name == "ナイトバースト" {
+    Some((40, 1, [(ACC_STAT, -1)]))
   } else {
     None
   }
@@ -59,7 +63,7 @@ fn chance_stat_spec(name : String) -> (Int, Int, Array[(Int, Int)])? {
 ///|
 /// シングルの確率つき命中低下。champout available = 1 かつ M-D 本文:
 /// だくりゅう `WAZAINFO_SYN_330` 30%、ナイトバースト `WAZAINFO_SYN_539` 40%。
-/// どちらも相手の命中を 1 段階下げる。ダブルの `chance_stat_spec` には載せない。
+/// どちらも相手の命中を 1 段階下げる。`chance_stat_spec` にも同じ行がある。
 fn chance_acc_drop_spec(name : String) -> (Int, Int, Array[(Int, Int)])? {
   if name == "だくりゅう" {
     Some((30, 1, [(ACC_STAT, -1)]))

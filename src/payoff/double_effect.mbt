@@ -571,13 +571,12 @@ fn branch_flinch(
   atk : Combatant,
   def : Combatant,
   lost : Int,
+  connected : Bool,
 ) -> Double {
   let cont = fn(s : DoubleFieldHp) -> Double {
-    eval_turn(
-      cache, s, actors, actor_idx, pending, hit_idx + 1, true, my, opp, finish,
-      branch_secondary=branch_secondary,
-      dealt=dealt,
-      landed=landed,
+    continue_after_double_force(
+      cache, s, actors, actor_idx, pending, hit_idx, my, opp, finish,
+      branch_secondary, dealt, landed, target, connected,
     )
   }
   let p = flinch_p_now(
@@ -618,6 +617,7 @@ fn land_with_effects(
   atk : Combatant,
   def : Combatant,
   lost : Int,
+  connected : Bool,
 ) -> Double {
   let go0 = fn(s : DoubleFieldHp) -> Double {
     let proceed = fn(t : DoubleFieldHp) -> Double {
@@ -627,7 +627,7 @@ fn land_with_effects(
       )
       branch_flinch(
         cache, t, actors, actor_idx, pending, hit_idx, my, opp, finish,
-        branch_secondary, dealt, landed, target, mv, atk, def, lost,
+        branch_secondary, dealt, landed, target, mv, atk, def, lost, connected,
       )
     }
     if s.vol_live == 0 {

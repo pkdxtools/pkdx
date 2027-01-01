@@ -154,22 +154,36 @@ fn apply_opening_stall(s : DoubleFieldHp, stall : Array[Int]) -> Unit {
 
 ///|
 /// 入ってきたポケモンの stall は 0。交代もひんし補充もここを通す。
-fn set_slot_squad(s : DoubleFieldHp, idx : Int, squad : Int) -> Unit {
+/// `baton = true` のときはバトンタッチとして長さ 7 のランク・こんらん・急所ブーストを残す。
+fn set_slot_squad(
+  s : DoubleFieldHp,
+  idx : Int,
+  squad : Int,
+  baton? : Bool = false,
+) -> Unit {
   if idx < 0 || idx >= s.pos.length() {
     return
   }
   if s.pos[idx] == squad {
     return
   }
-  clear_volatile_on_leave(s, idx, s.pos[idx])
+  if baton {
+    clear_attract_on_leave(s, idx, s.pos[idx])
+  } else {
+    clear_volatile_on_leave(s, idx, s.pos[idx])
+  }
   clear_flash_slot(s, idx)
-  clear_double_crit_slot(s, idx)
+  if !baton {
+    clear_double_crit_slot(s, idx)
+  }
   clear_bind_on_leave(s, idx, s.pos[idx])
   clear_type_on_leave(s, idx)
   clear_recharge_on_leave(s, idx, s.pos[idx])
   reset_status_on_switch_out(s, idx, s.pos[idx])
   s.pos[idx] = squad
-  zero_slot_ranks(s, idx)
+  if !baton {
+    zero_slot_ranks(s, idx)
+  }
   if idx < s.entered.length() {
     s.entered[idx] = 1
   }

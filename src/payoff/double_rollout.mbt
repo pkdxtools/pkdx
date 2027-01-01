@@ -947,11 +947,21 @@ fn rollout_land(
     light_flash(state, target)
     return (0, false)
   }
-  if connected && mv.recharge {
-    state.recharge_hit = 1
-  }
-  if connected {
-    state.pivot_hit = 1
+  if is_parting_shot(mv.name) {
+    let def_ps = defender_of(state, target, my, opp)
+    if parting_shot_soundproof_blocks(atk.ability, def_ps.ability) {
+      return (0, false)
+    }
+    if apply_double_parting_shot(state, target, mv, atk, def_ps, my, opp) {
+      state.pivot_hit = 1
+    }
+  } else {
+    if connected && mv.recharge {
+      state.recharge_hit = 1
+    }
+    if connected {
+      state.pivot_hit = 1
+    }
   }
   on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)
@@ -1148,6 +1158,9 @@ fn resolve_actor_sampled(
         sample_accurate_side(state, actor, rng, mv, fn(s) {
           commit_board_move(s, mv)
         })
+        return
+      } else if is_baton_pass(mv.name) {
+        maybe_double_baton_pass(state, actor, my, opp)
         return
       }
     None => ()

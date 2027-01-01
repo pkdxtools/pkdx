@@ -118,7 +118,7 @@ pub fn parting_shot_lands(
 }
 
 ///|
-/// すてゼリフの確定低下。ダブルは呼ばない。`stat_effects` が既にある入力は
+/// すてゼリフの確定低下。シングルと、ダブルの `apply_double_parting_shot` から呼ぶ。`stat_effects` が既にある入力は
 /// 二重に下げない。反応はまけんき / かちきで、下がった能力ごとに 1 回。
 pub fn apply_parting_shot_drops(
   opp_ranks : Array[Int],
@@ -413,8 +413,6 @@ fn apply_self_switch_after_hit(
 }
 
 ///|
-/// 命中 leaf の配列へ自己交代を掛ける。`pivot_bench < 0` のときは同じ配列を返す。
-///|
 /// バトンタッチで渡す、モデルが持っている揮発。やどりぎはスロットからスロットへ移し、
 /// きあいだめ相当の急所ブーストも同じ。こんらんとほろびは場の値のまま残す。
 fn pass_baton_slot(
@@ -440,6 +438,7 @@ fn pass_baton_slot(
 }
 
 ///|
+/// 命中 leaf の配列へ自己交代を掛ける。`pivot_bench < 0` のときは同じ配列を返す。
 fn pivot_hit_leaves(
   leaves : Array[(Double, SwitchingGameState)],
   attacker_is_me : Bool,

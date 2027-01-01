@@ -1,16 +1,23 @@
 ///|
-/// ダブルの命中後自己交代。とんぼがえり / ボルトチェンジ / クイックターンだけ。
-/// すてゼリフとバトンタッチは入れない。入場は `set_slot_squad` のあと
+/// ダブルの命中後自己交代。とんぼがえり / ボルトチェンジ / クイックターン /
+/// すてゼリフ / バトンタッチ。入場は `set_slot_squad` のあと
 /// 設置と登場時いかく（`double_entry.mbt` / `double_hazard.mbt`）。
 ///
 /// 交代先は同時手番の行動に載せる。既存のダブルはターン開始に同時行動の
 /// Nash を解き、命中後の第二決定を持たない。シングル #303 と同じく、
 /// 控えごとの行動にする。もう一方の味方スロットにいる控えは選べない。
 /// 同じ控えを味方の `BenchTo` またはもう一方の自己交代が取る組は除く。
+///
+/// すてゼリフは Showdown `partingshot`（シングル #307 と同じ意味）:
+/// 対象の攻撃と特攻を各 1 段階下げ、boost が成功したときだけ控えへ出る。
+/// バインド中でも生きている控えがいれば出す。
+/// バトンタッチは Showdown `batonpass`: 対象は自分、まもるは防がず、
+/// 長さ 7 のランク・こんらん・急所ブーストを控えへ渡す（ダブルにほろびと
+/// やどりぎのタネは無い）。バインド中と控えがいないときは出さない。
 
 ///|
 fn is_double_pivot_move(name : String) -> Bool {
-  name == "とんぼがえり" || name == "ボルトチェンジ" || name == "クイックターン"
+  is_self_switch_move(name)
 }
 
 ///|
@@ -152,17 +159,14 @@ fn squad_on_side(state : DoubleFieldHp, is_me : Bool, squad : Int) -> Bool {
 }
 
 ///|
-/// 命中して使用者が生き残ったあと、行動に入っている控えへ出る。
-/// 控えがひんし、すでに場にいる、使用者がひんし、命中していないときは出ない。
-fn maybe_double_pivot(
+fn perform_double_pivot(
   state : DoubleFieldHp,
   actor : DoubleActor,
   my : Array[Combatant],
   opp : Array[Combatant],
+  baton? : Bool = false,
 ) -> Unit {
-  let connected = state.pivot_hit != 0
-  state.pivot_hit = 0
-  if !connected || actor.pivot_squad < 0 {
+  if actor.pivot_squad < 0 {
     return
   }
   let origin = live_slot(state, actor)
@@ -181,9 +185,77 @@ fn maybe_double_pivot(
   if squad_on_side(state, actor.is_me, dest) {
     return
   }
-  set_slot_squad(state, slot_index(origin), dest)
+  set_slot_squad(state, slot_index(origin), dest, baton~)
   apply_pending_entry_hazards(state, my, opp)
   fire_entry_intimidate(state, my, opp)
+}
+
+///|
+/// 命中して使用者が生き残ったあと、行動に入っている控えへ出る。
+/// 控えがひんし、すでに場にいる、使用者がひんし、命中していないときは出ない。
+fn maybe_double_pivot(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Unit {
+  let connected = state.pivot_hit != 0
+  state.pivot_hit = 0
+  if !connected {
+    return
+  }
+  perform_double_pivot(state, actor, my, opp)
+}
+
+///|
+/// バトンタッチの交代。対象は自分でまもるに防がれない。
+/// 長さ 7 のランク、こんらん、急所ブーストを控えへ渡す。
+fn maybe_double_baton_pass(
+  state : DoubleFieldHp,
+  actor : DoubleActor,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Unit {
+  perform_double_pivot(state, actor, my, opp, baton=true)
+}
+
+///|
+/// すてゼリフの命中解決。対象の攻撃・特攻を各 -1 し、boost が成功したか返す。
+/// クリアボディ等・フラワーベール（味方を含む）・下限では false で交代しない。
+/// まけんき / かちきは低下が先に乗るので true で交代する。しろいハーブは低下後に戻す。
+fn apply_double_parting_shot(
+  state : DoubleFieldHp,
+  target : @doubles.DoubleSlot,
+  mv : @model.Move,
+  atk : Combatant,
+  def : Combatant,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> Bool {
+  if hp_at(state, target) <= 0 {
+    return false
+  }
+  let idx = slot_index(target)
+  let seen = defender_for_mold_breaker(atk, def)
+  if flower_veil_blocks(state, idx, seen, my, opp) {
+    return false
+  }
+  let pre_ranks = read_ranks(state, idx)
+  if !parting_shot_boost_succeeds(
+      pre_ranks, seen.ability, seen.pokemon.type1, seen.pokemon.type2,
+    ) {
+    return false
+  }
+  if mv.stat_effects.length() == 0 {
+    let before = rank_before(state, idx)
+    let opp_ranks = read_ranks(state, idx)
+    apply_parting_shot_drops(
+      opp_ranks, true, mv, seen.ability, seen.pokemon.type1, seen.pokemon.type2,
+    )
+    write_ranks(state, idx, opp_ranks)
+    settle_double_slot(state, idx, before, my, opp)
+  }
+  true
 }
 
 ///|

@@ -4,7 +4,6 @@
 /// 対象をその控えの一様分布で入れ替える。DP は控えごとの chance node、
 /// MC は一様乱択。入場は `set_slot_squad` のあと設置といかく。
 /// もう一方の相手スロットにいる控えは `bench_squads` が外す。
-/// すてゼリフとバトンタッチは入れない。
 
 ///|
 fn double_force_dests(

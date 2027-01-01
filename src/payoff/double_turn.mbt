@@ -1168,11 +1168,21 @@ fn land_and_continue(
     light_flash(state, target)
     return next(state, dealt, landed)
   }
-  if connected && mv.recharge {
-    state.recharge_hit = 1
-  }
-  if connected {
-    state.pivot_hit = 1
+  if is_parting_shot(mv.name) {
+    let def_ps = defender_of(state, target, my, opp)
+    if parting_shot_soundproof_blocks(atk.ability, def_ps.ability) {
+      return next(state, dealt, landed)
+    }
+    if apply_double_parting_shot(state, target, mv, atk, def_ps, my, opp) {
+      state.pivot_hit = 1
+    }
+  } else {
+    if connected && mv.recharge {
+      state.recharge_hit = 1
+    }
+    if connected {
+      state.pivot_hit = 1
+    }
   }
   on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)
@@ -1438,6 +1448,11 @@ fn eval_actor_move(
         return eval_accurate_side(
           cache, state, actors, actor_idx, my, opp, finish, branch_secondary, mv,
           fn(s) { commit_board_move(s, mv) },
+        )
+      } else if is_baton_pass(mv.name) {
+        maybe_double_baton_pass(state, actor, my, opp)
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
       }
     None => ()

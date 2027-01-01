@@ -1189,7 +1189,7 @@ fn land_and_continue(
   if state.effect_live != 0 {
     return land_with_effects(
       cache, state, actors, actor_idx, pending, hit_idx, my, opp, finish,
-      branch_secondary, dealt2, true, target, mv, atk, def, lost,
+      branch_secondary, dealt2, true, target, mv, atk, def, lost, connected,
     )
   }
   let origin = live_slot(state, actor)
@@ -1226,11 +1226,19 @@ fn land_and_continue(
   let finish_hit = fn(s : DoubleFieldHp) -> Double {
     let go_vol = fn(t : DoubleFieldHp) -> Double {
       if t.vol_live == 0 {
-        next(t, dealt2, true)
+        continue_after_double_force(
+          cache, t, actors, actor_idx, pending, hit_idx, my, opp, finish,
+          branch_secondary, dealt2, true, target, connected,
+        )
       } else {
         branch_double_volatiles(
           t, actors, actor_idx, target, mv, atk, def, lost, my, opp,
-          branch_secondary, cache, fn(u) { next(u, dealt2, true) },
+          branch_secondary, cache, fn(u) {
+            continue_after_double_force(
+              cache, u, actors, actor_idx, pending, hit_idx, my, opp, finish,
+              branch_secondary, dealt2, true, target, connected,
+            )
+          },
         )
       }
     }
@@ -1523,6 +1531,11 @@ fn eval_turn(
   }
   let actor = actors[actor_idx]
   state.pivot_hit = 0
+  if !actor_squad_on_field(state, actor) {
+    return turn_after(
+      cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+    )
+  }
   let origin = live_slot(state, actor)
   if hp_at(state, origin) <= 0 {
     return turn_after(

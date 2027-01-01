@@ -969,6 +969,9 @@ fn rollout_land(
       cache, state, actors, actor_idx, actor, target, mv, atk, def, lost, rng,
       my, opp,
     )
+    maybe_double_forced_switch_sampled(
+      state, actor, target, connected, rng, my, opp,
+    )
     return (lost, true)
   }
   let origin = live_slot(state, actor)
@@ -1014,6 +1017,9 @@ fn rollout_land(
     )
   }
   sample_bind_stat(state, actor, target, mv, atk, def, lost, rng, my, opp)
+  maybe_double_forced_switch_sampled(
+    state, actor, target, connected, rng, my, opp,
+  )
   (lost, true)
 }
 
@@ -1028,8 +1034,11 @@ fn resolve_actor_sampled(
   actors? : Array[DoubleActor] = [],
   actor_idx? : Int = 0,
 ) -> Unit {
-  let origin = live_slot(state, actor)
   state.pivot_hit = 0
+  if !actor_squad_on_field(state, actor) {
+    return
+  }
+  let origin = live_slot(state, actor)
   if state.effect_live != 0 && flag_at(state.flinched, slot_index(origin)) == 1 {
     sample_flinch_stop(state, actor, rng, my, opp)
     return
@@ -1300,7 +1309,8 @@ fn play_policy_turn(
   let order = sample_action_order(actors, rng)
   for i in 0..<order.length() {
     let actor = order[i]
-    if hp_at(state, live_slot(state, actor)) > 0 {
+    if actor_squad_on_field(state, actor) &&
+      hp_at(state, live_slot(state, actor)) > 0 {
       resolve_actor_sampled(
         cache, state, actor, rng, my, opp, actors=order, actor_idx=i,
       )

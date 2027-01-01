@@ -142,7 +142,7 @@ fn arm_v130_cache(
   let f = roster_v130_flags(my, opp)
   cache.hp_scale = f.hp
   cache.extra_live = f.extra
-  // シングルだけ。だくりゅう / ナイトバーストはダブルの chance_stat_spec に無い。
+  // だくりゅう / ナイトバーストは chance_stat_spec に載る。念のため extra も立てる。
   if cache.extra_live == 0 && roster_has_chance_acc_drop(my, opp) {
     cache.extra_live = 1
   }

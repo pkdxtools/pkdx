@@ -23,7 +23,7 @@
 /// こうそくスピン `_229`（target 0）は命中で味方の場の 4 つと自分のバインドを外し素早さ +1。
 /// キラースピン `_866`（target 5、相手全員）は命中した対象ごとにどくを試し、
 /// 味方の場と自分のバインドは 1 回外す。きりばらい `_432`（target 0）は当たった側の 4 つ。
-/// まもるでは止まる。回避低下と壁はダブルに無いので外さない。フィールドも外さない。
+/// まもるでは止まる。命中で相手の回避を 1 段階下げる。壁は当たった側を割る。フィールドは外さない。
 /// おかたづけ `_882`（target 7）は両側と攻撃・素早さ +1。みがわりは未モデル。
 /// コートチェンジ `_756`（target 10）は設置が 1 つでもあるとき 4 種を入れ替える。
 /// こうそくスピンとキラースピンは `bind_live != 0` のとき自分のバインドも外す。
@@ -308,7 +308,7 @@ fn eval_accurate_side(
   mv : @model.Move,
   apply : (DoubleFieldHp) -> Unit,
 ) -> Double {
-  let p = hit_probability(mv.accuracy)
+  let p = double_side_hit_probability(state, actors[actor_idx], mv.accuracy)
   if p <= 0.0 {
     return turn_after(
       cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
@@ -334,11 +334,12 @@ fn eval_accurate_side(
 ///|
 fn sample_accurate_side(
   state : DoubleFieldHp,
+  actor : DoubleActor,
   rng : @random.Rand,
   mv : @model.Move,
   apply : (DoubleFieldHp) -> Unit,
 ) -> Unit {
-  if sample_hit(rng, hit_probability(mv.accuracy)) {
+  if sample_hit(rng, double_side_hit_probability(state, actor, mv.accuracy)) {
     apply(state)
   }
 }

@@ -53,7 +53,6 @@
 /// バインド・HP 比例威力・確率つき能力変化・テクスチャー・よびみずは
 /// 対応フラグが 0 のとき抽選にも名前比較にも入らない。
 /// 入れないもの:
-/// 命中・回避ランク、
 /// てんのめぐみ（tokusei に無い）、接触特性、
 /// 最大 HP 反動、わるあがきの反動、やどりぎのタネ、いたみわけ、ねがいごと。
 
@@ -999,22 +998,28 @@ fn resolve_actor_sampled(
         return
       } else if state.hazard_live != 0 && is_hazard_setter(mv.name) {
         sample_accurate_side(
-          state, rng, mv, fn(s) { commit_hazard_setter(s, actor, mv, my, opp) },
+          state, actor, rng, mv, fn(s) {
+            commit_hazard_setter(s, actor, mv, my, opp)
+          },
         )
         return
       } else if state.hazard_live != 0 && mv.name == "コートチェンジ" {
-        sample_accurate_side(state, rng, mv, fn(s) { commit_court_change(s) })
+        sample_accurate_side(state, actor, rng, mv, fn(s) {
+          commit_court_change(s)
+        })
         return
       } else if state.type_live != 0 && mv.name == "テクスチャー" {
         apply_double_conversion(state, actor, my, opp)
         return
       } else if state.screen_live != 0 && is_screen_move(mv.name) {
         sample_accurate_side(
-          state, rng, mv, fn(s) { commit_screen_move(s, actor, mv, my, opp) },
+          state, actor, rng, mv, fn(s) { commit_screen_move(s, actor, mv, my, opp) },
         )
         return
       } else if state.board_live != 0 && move_sets_board(mv) {
-        sample_accurate_side(state, rng, mv, fn(s) { commit_board_move(s, mv) })
+        sample_accurate_side(state, actor, rng, mv, fn(s) {
+          commit_board_move(s, mv)
+        })
         return
       }
     None => ()
@@ -1032,7 +1037,6 @@ fn resolve_actor_sampled(
   } else {
     100
   }
-  let p = hit_probability(acc)
   let mut dealt = 0
   let mut landed = false
   match strike_with_draw(state, actor, my, opp) {
@@ -1043,7 +1047,7 @@ fn resolve_actor_sampled(
           flash_nullifies(state, actor, slot, my, opp) {
           1.0
         } else {
-          p
+          double_hit_probability(state, actor, slot, acc)
         }
         if sample_hit(rng, p_hit) {
           let (lost, hit) = rollout_land(
@@ -1063,7 +1067,7 @@ fn resolve_actor_sampled(
           flash_nullifies(state, actor, slot, my, opp) {
           1.0
         } else {
-          p
+          double_hit_probability(state, actor, slot, acc)
         }
         if sample_hit(rng, p_hit) {
           let (lost, hit) = rollout_land(

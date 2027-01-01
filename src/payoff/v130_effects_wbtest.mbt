@@ -42,8 +42,8 @@ test "v130 roster flags stay 0 when nobody has the moves" {
   let muddy = flch_move("だくりゅう", "みず", @model.Special, 90, 85, 0)
   let muddy_mon = flch_cmb(flch_pokemon("m", "みず", 160, 100), [muddy], "")
   let muddy_flags = roster_v130_flags([muddy_mon], [mon])
-  assert_eq(muddy_flags.stat, 0)
-  assert_eq(muddy_flags.extra, 0)
+  assert_eq(muddy_flags.stat, 1)
+  assert_eq(muddy_flags.extra, 1)
   assert_true(roster_has_chance_acc_drop([muddy_mon], [mon]))
   let state = fresh_field([mon, mon, mon, mon], [mon, mon, mon, mon])
   assert_eq(state.bind_live, 0)
@@ -88,8 +88,26 @@ test "chance stat: luster purge is SpD, mist ball is SpA, half the leaves" {
     }
     None => assert_true(false)
   }
-  assert_true(chance_stat_spec("だくりゅう") is None)
-  assert_true(chance_stat_spec("ナイトバースト") is None)
+  match chance_stat_spec("だくりゅう") {
+    Some((chance, tgt, pairs)) => {
+      assert_eq(chance, 30)
+      assert_eq(tgt, 1)
+      let (stat, delta) = pairs[0]
+      assert_eq(stat, 5)
+      assert_eq(delta, -1)
+    }
+    None => assert_true(false)
+  }
+  match chance_stat_spec("ナイトバースト") {
+    Some((chance, tgt, pairs)) => {
+      assert_eq(chance, 40)
+      assert_eq(tgt, 1)
+      let (stat, delta) = pairs[0]
+      assert_eq(stat, 5)
+      assert_eq(delta, -1)
+    }
+    None => assert_true(false)
+  }
   match chance_stat_spec_singles("だくりゅう") {
     Some((chance, tgt, pairs)) => {
       assert_eq(chance, 30)
@@ -319,7 +337,7 @@ test "doubles chance stat follows the text percent" {
 }
 
 ///|
-test "doubles だくりゅうは命中ランクを下げず stat_live も立てない" {
+test "doubles だくりゅうは命中ランクを下げ stat_live を立てる" {
   let muddy = flch_move("だくりゅう", "みず", @model.Special, 90, 85, 0)
   let splash = flch_move("はねる", "ノーマル", @model.Status, 0, 101, 0)
   let atk = flch_cmb(flch_pokemon("a", "みず", 160, 100), [muddy], "")
@@ -328,7 +346,7 @@ test "doubles だくりゅうは命中ランクを下げず stat_live も立て�
   let my = [atk, bench, bench, bench]
   let opp = [def, bench, bench, bench]
   let state = fresh_field(my, opp)
-  assert_eq(state.stat_live, 0)
+  assert_eq(state.stat_live, 1)
   let actor : DoubleActor = {
     is_me: true,
     squad: 0,
@@ -341,9 +359,23 @@ test "doubles だくりゅうは命中ランクを下げず stat_live も立て�
   }
   let yes = copy_field(state)
   assert_true(
-    !apply_double_chance_stat(
+    apply_double_chance_stat(
       yes, actor, @doubles.FoeLeft, muddy, atk, def, 20, my, opp,
     ),
   )
-  assert_eq(field_rank(yes, 2, 5), 0)
+  assert_eq(field_rank(yes, 2, 5), -1)
+  let p = branch_double_chance(
+    state,
+    actor,
+    @doubles.FoeLeft,
+    muddy,
+    atk,
+    def,
+    20,
+    my,
+    opp,
+    true,
+    fn(s) { if field_rank(s, 2, 5) == -1 { 1.0 } else { 0.0 } },
+  )
+  assert_true((p - 0.3).abs() < 1.0e-12)
 }

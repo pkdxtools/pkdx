@@ -172,6 +172,25 @@ fn tm_pivot_bench(action : TeamAction) -> Int {
   }
 }
 
+/// この行動がバトンタッチか。ターン終了の再確定でも、まだ交代していなければ同じ技を見る。
+fn tm_action_is_baton(
+  action : TeamAction,
+  team : Array[Combatant],
+  active : Int,
+) -> Bool {
+  let idx = match action {
+    TmUseMove(i) | TmMega(i) | TmSelfSwitch(i, _) | TmMegaSelfSwitch(i, _) => i
+    TmSwitch(_) => -1
+  }
+  if idx < 0 || active < 0 || active >= team.length() {
+    return false
+  }
+  if idx >= team[active].moves.length() {
+    return false
+  }
+  is_baton_pass(team[active].moves[idx].name)
+}
+
 /// 生きている控えのうち HP が最大のスロット。同点は小さい index。いなければ -1。
 fn mc_best_bench(active : Int, hps : Array[Int]) -> Int {
   let mut best = -1
@@ -194,7 +213,7 @@ fn mc_attach_pivot(
   hps : Array[Int],
   can_switch : Bool,
 ) -> TeamAction {
-  if !can_switch || active < 0 || active >= team.length() {
+  if active < 0 || active >= team.length() {
     return action
   }
   let idx = match action {
@@ -204,7 +223,12 @@ fn mc_attach_pivot(
   if idx < 0 || idx >= team[active].moves.length() {
     return action
   }
-  if !is_self_switch_move(team[active].moves[idx].name) {
+  let pivot_name = team[active].moves[idx].name
+  if !is_self_switch_move(pivot_name) {
+    return action
+  }
+  // すてゼリフはバインド中でも交代する。ほかの自己交代は交代できるときだけ。
+  if !can_switch && !is_parting_shot(pivot_name) {
     return action
   }
   let bench = mc_best_bench(active, hps)
@@ -1109,6 +1133,9 @@ fn team_apply_post_hit(
     defender_type1=defender_mon.type1,
     defender_type2=defender_mon.type2,
   )
+  apply_parting_shot_drops(
+    defender_ranks, opp_alive, mv, defender_ability, defender_mon.type1, defender_mon.type2,
+  )
   if extra_live != 0 {
     apply_mc_v130(
       attacker_team,
@@ -1468,6 +1495,14 @@ fn team_perform_attack(
     return (defender_hp, 0, false, false)
   }
   if mv.power <= 0 {
+    // すてゼリフは変化技なので下の威力 0 経路に入る。まもるは DP と同じく防ぐ。
+    // ほかの変化技のまもる判定はここでは変えない。
+    if is_parting_shot(mv.name) && defender_guard != 0 {
+      match protect_interaction(defender_guard, mv, attacker.ability) {
+        PvBlock => return (defender_hp, 0, false, true)
+        _ => ()
+      }
+    }
     // Status moves: no damage and no in-place stat mutation. The caller
     // applies `stat_effects` (with opp_alive gating) via
     // `team_apply_post_hit` so both branches share one resolver. ばけのかわ は
@@ -2275,8 +2310,11 @@ fn mc_status_fail_before_hit(
   let def0 = effective_combatant(
     defender, false, protean_locked=defender_protean,
   )
-  status_move_fails_on_foe(
-    atk, mv, defender_for_mold_breaker(atk, def0), weather, field=field,
+  let def_seen = defender_for_mold_breaker(atk, def0)
+  status_move_fails_on_foe(atk, mv, def_seen, weather, field=field) ||
+  (
+    is_parting_shot(mv.name) &&
+    parting_shot_soundproof_blocks(atk.ability, def_seen.ability)
   )
 }
 
@@ -2317,8 +2355,57 @@ priv struct McPivotCarry {
   foe_bind : Int
 }
 
+///|
+/// すてゼリフ以外は命中をそのまま返す。すてゼリフは命中前ランクで boost が
+/// 成功したときだけ true。しろいハーブの前に呼ぶ。
+fn mc_parting_shot_keeps_switch(
+  mv : @model.Move,
+  defender_ranks : Array[Int],
+  defender_team : Array[Combatant],
+  defender_active : Int,
+  defender_megaed : Array[Bool],
+  attacker_team : Array[Combatant],
+  attacker_active : Int,
+  attacker_megaed : Array[Bool],
+) -> Bool {
+  if !is_parting_shot(mv.name) {
+    return true
+  }
+  if defender_active < 0 || defender_active >= defender_team.length() {
+    return false
+  }
+  let mega = defender_active < defender_megaed.length() &&
+    defender_megaed[defender_active]
+  let def = defender_team[defender_active]
+  let (ability, type1, type2) = if mega {
+    let eff = effective_combatant(def, true)
+    (eff.ability, eff.pokemon.type1, eff.pokemon.type2)
+  } else {
+    (def.ability, def.pokemon.type1, def.pokemon.type2)
+  }
+  let atk_mega = attacker_active < attacker_megaed.length() &&
+    attacker_megaed[attacker_active]
+  let atk_ability = if attacker_active >= 0 &&
+    attacker_active < attacker_team.length() {
+    if atk_mega {
+      effective_combatant(attacker_team[attacker_active], true).ability
+    } else {
+      attacker_team[attacker_active].ability
+    }
+  } else {
+    ""
+  }
+  parting_shot_boost_succeeds(
+    defender_ranks,
+    defender_ability_for_move(atk_ability, ability),
+    type1,
+    type2,
+  )
+}
+
 /// 命中した自己交代を、任意交代と同じ後処理で確定する。
 /// 外れた・ひんし・控えがいないときは引数をそのまま返す。
+/// バトンタッチはランクと、こんらん・ほろび・やどりぎ・急所ブーストを残す。
 fn mc_commit_self_switch(
   connected : Bool,
   bench : Int,
@@ -2351,6 +2438,7 @@ fn mc_commit_self_switch(
   foe_base : Array[Combatant],
   foe_megaed : Array[Bool],
   foe_traced : Array[String],
+  baton? : Bool = false,
 ) -> McPivotCarry {
   let keep = McPivotCarry::{
     active, confusion, attract, bind, perish, foe_attract, foe_bind,
@@ -2368,7 +2456,9 @@ fn mc_commit_self_switch(
     combatant_max_hp(team[active]),
   )
   status[active] = reset_toxic_counter_on_switch(status[active])
-  if active < leech.length() {
+  if baton {
+    pass_baton_slot(leech, crit, active, bench)
+  } else if active < leech.length() {
     leech[active] = false
   }
   if active < protean.length() {
@@ -2376,7 +2466,9 @@ fn mc_commit_self_switch(
   }
   clear_traced_slot(traced, active)
   clear_flash_fire_slot(flash, active)
-  clear_crit_boost_slot(crit, active)
+  if !baton {
+    clear_crit_boost_slot(crit, active)
+  }
   if prot.length() > 0 {
     prot[0] = 0
   }
@@ -2386,7 +2478,9 @@ fn mc_commit_self_switch(
   if two.length() > 0 {
     two[0] = -1
   }
-  reset_ranks(ranks)
+  if !baton {
+    reset_ranks(ranks)
+  }
   let entry_ko = mc_entry_hazards(
     hazard_buf, own_side, team, bench, hps, status, ranks, weather,
   )
@@ -2409,10 +2503,10 @@ fn mc_commit_self_switch(
   }
   McPivotCarry::{
     active: bench,
-    confusion: 0,
+    confusion: if baton { confusion } else { 0 },
     attract: 0,
     bind: 0,
-    perish: 0,
+    perish: if baton { perish } else { 0 },
     foe_attract: 0,
     foe_bind: 0,
   }
@@ -3481,7 +3575,11 @@ pub fn team_rollout(
                 extra_live~,
               )
               opp_hps[opp_active] = res_hp
-              own_connected = !res_immune
+              own_connected = !res_immune &&
+                mc_parting_shot_keeps_switch(
+                  mv_own, opp_ranks, opp, opp_active, opp_megaed, own, own_active,
+                  own_megaed,
+                )
               if !res_immune && clears_user_hazards(mv_own.name) {
                 own_bind = 0
                 if own_active < own_leech_seeded.length() {
@@ -3631,6 +3729,7 @@ pub fn team_rollout(
               own_crit_boost, own_confusion, own_attract, own_bind, own_perish, own_prot,
               own_two_buf, opp_attract, opp_bind, hazard_buf, true, weather_state[0],
               opp, opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed, opp_traced,
+              baton=tm_action_is_baton(ao, own, own_active),
             )
             own_active = own_piv.active
             own_confusion = own_piv.confusion
@@ -3818,7 +3917,11 @@ pub fn team_rollout(
                 extra_live~,
               )
               own_hps[own_active] = res_hp
-              opp_connected = !res_immune
+              opp_connected = !res_immune &&
+                mc_parting_shot_keeps_switch(
+                  mv_opp, own_ranks, own, own_active, own_megaed, opp, opp_active,
+                  opp_megaed,
+                )
               if !res_immune && clears_user_hazards(mv_opp.name) {
                 opp_bind = 0
                 if opp_active < opp_leech_seeded.length() {
@@ -4092,7 +4195,11 @@ pub fn team_rollout(
                 extra_live~,
               )
               own_hps[own_active] = res_hp
-              opp_connected = !res_immune
+              opp_connected = !res_immune &&
+                mc_parting_shot_keeps_switch(
+                  mv_opp, own_ranks, own, own_active, own_megaed, opp, opp_active,
+                  opp_megaed,
+                )
               if !res_immune && clears_user_hazards(mv_opp.name) {
                 opp_bind = 0
                 if opp_active < opp_leech_seeded.length() {
@@ -4242,6 +4349,7 @@ pub fn team_rollout(
               opp_crit_boost, opp_confusion, opp_attract, opp_bind, opp_perish, opp_prot,
               opp_two_buf, own_attract, own_bind, hazard_buf, false, weather_state[0],
               own, own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed, own_traced,
+              baton=tm_action_is_baton(ap, opp, opp_active),
             )
             opp_active = opp_piv.active
             opp_confusion = opp_piv.confusion
@@ -4427,7 +4535,11 @@ pub fn team_rollout(
                 extra_live~,
               )
               opp_hps[opp_active] = res_hp
-              own_connected = !res_immune
+              own_connected = !res_immune &&
+                mc_parting_shot_keeps_switch(
+                  mv_own, opp_ranks, opp, opp_active, opp_megaed, own, own_active,
+                  own_megaed,
+                )
               if !res_immune && clears_user_hazards(mv_own.name) {
                 own_bind = 0
                 if own_active < own_leech_seeded.length() {
@@ -4663,7 +4775,11 @@ pub fn team_rollout(
               extra_live~,
             )
             opp_hps[opp_active] = res_hp
-            own_connected = !res_immune
+            own_connected = !res_immune &&
+              mc_parting_shot_keeps_switch(
+                mv_own, opp_ranks, opp, opp_active, opp_megaed, own, own_active,
+                own_megaed,
+              )
             if !res_immune && clears_user_hazards(mv_own.name) {
               own_bind = 0
               if own_active < own_leech_seeded.length() {
@@ -4898,7 +5014,11 @@ pub fn team_rollout(
               extra_live~,
             )
             own_hps[own_active] = res_hp
-            opp_connected = !res_immune
+            opp_connected = !res_immune &&
+              mc_parting_shot_keeps_switch(
+                mv_opp, own_ranks, own, own_active, own_megaed, opp, opp_active,
+                opp_megaed,
+              )
             if !res_immune && clears_user_hazards(mv_opp.name) {
               opp_bind = 0
               if opp_active < opp_leech_seeded.length() {
@@ -5124,6 +5244,7 @@ pub fn team_rollout(
           own_crit_boost, own_confusion, own_attract, own_bind, own_perish, own_prot,
           own_two_buf, opp_attract, opp_bind, hazard_buf, true, weather_state[0],
           opp, opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed, opp_traced,
+          baton=tm_action_is_baton(ao, own, own_active),
         )
         own_active = own_eot.active
         own_confusion = own_eot.confusion
@@ -5138,6 +5259,7 @@ pub fn team_rollout(
           opp_crit_boost, opp_confusion, opp_attract, opp_bind, opp_perish, opp_prot,
           opp_two_buf, own_attract, own_bind, hazard_buf, false, weather_state[0],
           own, own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed, own_traced,
+          baton=tm_action_is_baton(ap, opp, opp_active),
         )
         opp_active = opp_eot.active
         opp_confusion = opp_eot.confusion

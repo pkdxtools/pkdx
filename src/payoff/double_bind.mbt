@@ -293,11 +293,29 @@ fn without_bound_switch(
   if double_bind_free(state, slot, my, opp) {
     return actions
   }
+  let squad = at_or0(state.pos, slot_index(slot))
+  let mon = battle_mon(state, slot_is_mine(slot), squad, my, opp)
   let out : Array[@doubles.DoubleAction] = []
   for a in actions {
     match a {
       @doubles.BenchTo(_) => ()
-      _ => out.push(strip_pivot_if_bound(a))
+      _ => {
+        let keep = match double_slot_move(mon, a) {
+          Some(mv) => is_parting_shot(mv.name)
+          None => false
+        }
+        let next = if keep { a } else { strip_pivot_if_bound(a) }
+        let mut dup = false
+        for existing in out {
+          if existing == next {
+            dup = true
+            break
+          }
+        }
+        if !dup {
+          out.push(next)
+        }
+      }
     }
   }
   if out.length() == 0 { actions } else { out }

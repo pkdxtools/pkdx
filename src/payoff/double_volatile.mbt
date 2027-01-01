@@ -224,6 +224,16 @@ fn clear_volatile_on_leave(state : DoubleFieldHp, idx : Int, old_squad : Int) ->
 }
 
 ///|
+/// バトンタッチ用: こんらんは引き継ぎ、メロメロだけ外す。
+fn clear_attract_on_leave(state : DoubleFieldHp, idx : Int, old_squad : Int) -> Unit {
+  if state.vol_live == 0 {
+    return
+  }
+  state.attract = with_nibble(state.attract, idx, 0)
+  clear_attract_sourced(state, idx < 2, old_squad)
+}
+
+///|
 fn swap_volatile_slots(state : DoubleFieldHp, i : Int, j : Int) -> Unit {
   if state.vol_live == 0 {
     return

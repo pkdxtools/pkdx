@@ -225,6 +225,7 @@ fn status_move_acts(view : Combatant, mv : @model.Move) -> Bool {
   let (recoil_n, _) = recoil_parts(mv)
   let (drain_n, _) = drain_parts(mv)
   keeps_zero_damage_move(mv.name) ||
+  is_double_pivot_move(mv.name) ||
   is_focus_energy_move(mv.name) ||
   is_dragon_cheer_move(mv.name) ||
   mv.name == "テクスチャー" ||
@@ -347,6 +348,12 @@ fn prune_effects_cover(
   screen_live? : Bool = false,
 ) -> Bool {
   if screen_kind(keeper.name) != screen_kind(dropped.name) {
+    return false
+  }
+  if is_parting_shot(dropped.name) != is_parting_shot(keeper.name) {
+    return false
+  }
+  if is_baton_pass(dropped.name) != is_baton_pass(keeper.name) {
     return false
   }
   if is_double_pivot_move(dropped.name) && !is_double_pivot_move(keeper.name) {

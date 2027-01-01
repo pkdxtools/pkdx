@@ -118,6 +118,10 @@ fn protect_interaction(
   if mv.name == "なみだめ" {
     return PvThrough
   }
+  // Showdown `batonpass.flags` は metronome だけ。まもるは防がない。
+  if mv.name == "バトンタッチ" {
+    return PvThrough
+  }
   if protect_move_contacts(mv, attacker_ability) &&
     (attacker_ability == "ふかしのこぶし" || attacker_ability == "かんつうドリル") {
     return PvQuarter

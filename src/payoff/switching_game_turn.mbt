@@ -771,7 +771,11 @@ fn status_move_fail_state(
   ) {
     None => None
     Some((atk, def)) =>
-      if status_move_fails_on_foe(atk, mv, def, state.weather, field=state.field) {
+      if status_move_fails_on_foe(atk, mv, def, state.weather, field=state.field) ||
+        (
+          is_parting_shot(mv.name) &&
+          parting_shot_soundproof_blocks(atk.ability, def.ability)
+        ) {
         Some(
           with_max_hp_recoil(
             with_crash_damage(
@@ -4539,10 +4543,14 @@ pub fn alive_actions(
   let moves = team[active].moves
   let out : Array[ActionKind] = []
   let benches : Array[Int] = []
-  if active_alive && can_switch {
+  let trapped_benches : Array[Int] = []
+  if active_alive {
     for i in 0..<hps.length() {
       if i != active && hps[i] > 0 {
-        benches.push(i)
+        trapped_benches.push(i)
+        if can_switch {
+          benches.push(i)
+        }
       }
     }
   }
@@ -4555,8 +4563,13 @@ pub fn alive_actions(
       if choice_lock >= 0 && i != choice_lock {
         continue
       }
-      if is_self_switch_move(moves[i].name) && benches.length() > 0 {
-        for b in benches {
+      let pivot_benches = if is_parting_shot(moves[i].name) {
+        trapped_benches
+      } else {
+        benches
+      }
+      if self_switch_action_open(moves[i].name, can_switch, pivot_benches.length()) {
+        for b in pivot_benches {
           out.push(SelfSwitch(i, b))
         }
       } else {
@@ -4572,8 +4585,13 @@ pub fn alive_actions(
       if choice_lock >= 0 && i != choice_lock {
         continue
       }
-      if is_self_switch_move(moves[i].name) && benches.length() > 0 {
-        for b in benches {
+      let pivot_benches = if is_parting_shot(moves[i].name) {
+        trapped_benches
+      } else {
+        benches
+      }
+      if self_switch_action_open(moves[i].name, can_switch, pivot_benches.length()) {
+        for b in pivot_benches {
           out.push(MegaSelfSwitch(i, b))
         }
       } else {

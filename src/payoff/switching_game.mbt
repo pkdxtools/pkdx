@@ -354,9 +354,10 @@ pub(all) enum ActionKind {
   // across later switches.
   Mega(Int)
   // `SelfSwitch(mi, bench)`: use move `mi`, and if it hits, switch to `bench`.
-  // Legal only when that move is とんぼがえり / ボルトチェンジ / クイックターン,
-  // a living bench exists, and this side can switch. With no bench the same
-  // move stays `UseMove`.
+  // Legal only when that move is とんぼがえり / ボルトチェンジ / クイックターン /
+  // すてゼリフ / バトンタッチ, and a living bench exists. とんぼがえり系と
+  // バトンタッチは交代できるときだけ。すてゼリフはバインド中でも出す。
+  // With no bench the same move stays `UseMove`.
   SelfSwitch(Int, Int)
   // Mega-evolve and use the move, then switch to `bench` if it hits.
   MegaSelfSwitch(Int, Int)
@@ -1715,7 +1716,7 @@ fn apply_damage_variants_fanout(
       let opp_view = if attacker_is_me { defender_team } else { attacker_team }
       pivot_hit_leaves(
         sub, attacker_is_me, attacker_slot, pivot_bench, my_view, opp_view,
-        my_base, opp_base,
+        my_base, opp_base, move_name=attacker_move.name, pre_state=Some(state),
       )
     }
     let forced_sub = if outcome.hits_count <= 0 {
@@ -1922,6 +1923,9 @@ fn with_post_hit_effects(
     dmg,
     defender_type1~,
     defender_type2~,
+  )
+  apply_parting_shot_drops(
+    defender_ranks, opp_alive, mv, defender_stat_seen, defender_type1, defender_type2,
   )
   apply_recoil(attacker_hps, attacker_active, mv, dmg)
   // 回復技 (HealingEffect) は self_ko の **手前** で適用する。本家挙動と

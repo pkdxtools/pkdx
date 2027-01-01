@@ -1,8 +1,170 @@
 ///|
-/// 命中後に使用者が交代する技。控えが無い、または交代できないときは攻撃だけ。
-/// すてゼリフ・バトンタッチ・しっぽきり・さむいギャグは含めない。強制交代は `forced_switch.mbt`。
+/// 命中後に使用者が交代する技。控えが無いときは攻撃だけ。
+/// しっぽきり・さむいギャグは含めない。強制交代は `forced_switch.mbt`。
+/// すてゼリフは Showdown `partingshot`: 能力が実際に動いたときだけ交代し、
+/// バインド中でも控えがいれば交代する。バトンタッチは Showdown `batonpass`:
+/// 交代できないときは失敗し、まもるは抜けない（flags に protect が無い）。
 pub fn is_self_switch_move(name : String) -> Bool {
-  name == "とんぼがえり" || name == "ボルトチェンジ" || name == "クイックターン"
+  name == "とんぼがえり" ||
+  name == "ボルトチェンジ" ||
+  name == "クイックターン" ||
+  name == "すてゼリフ" ||
+  name == "バトンタッチ"
+}
+
+///|
+pub fn is_parting_shot(name : String) -> Bool {
+  name == "すてゼリフ"
+}
+
+///|
+pub fn is_baton_pass(name : String) -> Bool {
+  name == "バトンタッチ"
+}
+
+///|
+/// 自己交代の行動を出すか。とんぼがえり系とバトンタッチは交代できるときだけ。
+/// すてゼリフは本文どおり、バインド中でも生きている控えがいれば出す。
+pub fn self_switch_action_open(name : String, can_switch : Bool, bench_count : Int) -> Bool {
+  if bench_count <= 0 || !is_self_switch_move(name) {
+    return false
+  }
+  if is_parting_shot(name) {
+    true
+  } else {
+    can_switch
+  }
+}
+
+///|
+/// Showdown `battle.boost` は、どれか 1 段階でも実際に動くと success。
+/// すてゼリフは攻撃と特攻を各 -1。あまのじゃくは符号が反転して上がる。
+/// クリアボディ等と下限では動かない。まけんき / かちきの反応は success の後。
+/// しろいハーブは success の後に戻すので、判定は命中前のランクで行う。
+pub fn parting_shot_boost_succeeds(
+  ranks : Array[Int],
+  ability : String,
+  type1 : String,
+  type2 : String,
+) -> Bool {
+  let probe = ranks.copy()
+  pad_ranks7(probe)
+  let mut changed = false
+  let stats = [0, 2]
+  for stat in stats {
+    let before = probe[stat]
+    let delta = self_stage_delta(ability, -1)
+    if delta < 0 {
+      if !ability_blocks_opp_stat_drop(ability, stat, type1~, type2~) &&
+        apply_opp_stat_drop(ability, probe, stat, delta) {
+        changed = true
+      }
+    } else {
+      apply_self_stage_delta(probe, ability, stat, -1)
+      if probe[stat] != before {
+        changed = true
+      }
+    }
+  }
+  changed
+}
+
+///|
+/// 命中前の盤面で、すてゼリフの boost が成功するか。メガ後の実効特性と
+/// かたやぶりを、`with_post_hit_effects` と同じ順で見る。
+pub fn parting_shot_lands(
+  state : SwitchingGameState,
+  attacker_is_me : Bool,
+  attacker_slot : Int,
+  defender_slot : Int,
+  attacker_team : Array[Combatant],
+  defender_team : Array[Combatant],
+) -> Bool {
+  let defender_hps = if attacker_is_me { state.opp_hps } else { state.my_hps }
+  if defender_slot < 0 ||
+    defender_slot >= defender_hps.length() ||
+    defender_hps[defender_slot] <= 0 {
+    return false
+  }
+  let ranks = if attacker_is_me { state.opp_ranks } else { state.my_ranks }
+  let defender_megaed = if attacker_is_me {
+    state.opp_megaed
+  } else {
+    state.my_megaed
+  }
+  let defender_is_mega = defender_slot < defender_megaed.length() &&
+    defender_megaed[defender_slot]
+  let defender = defender_team[defender_slot]
+  let (ability, type1, type2) = if defender_is_mega {
+    let eff = effective_combatant(defender, true)
+    (eff.ability, eff.pokemon.type1, eff.pokemon.type2)
+  } else {
+    (defender.ability, defender.pokemon.type1, defender.pokemon.type2)
+  }
+  let attacker_megaed = if attacker_is_me {
+    state.my_megaed
+  } else {
+    state.opp_megaed
+  }
+  let atk_mega = attacker_slot < attacker_megaed.length() &&
+    attacker_megaed[attacker_slot]
+  let atk_ability = if atk_mega {
+    effective_combatant(attacker_team[attacker_slot], true).ability
+  } else {
+    attacker_team[attacker_slot].ability
+  }
+  let seen = defender_ability_for_move(atk_ability, ability)
+  parting_shot_boost_succeeds(ranks, seen, type1, type2)
+}
+
+///|
+/// すてゼリフの確定低下。ダブルは呼ばない。`stat_effects` が既にある入力は
+/// 二重に下げない。反応はまけんき / かちきで、下がった能力ごとに 1 回。
+pub fn apply_parting_shot_drops(
+  opp_ranks : Array[Int],
+  opp_alive : Bool,
+  mv : @model.Move,
+  defender_ability : String,
+  type1 : String,
+  type2 : String,
+) -> Unit {
+  if !is_parting_shot(mv.name) || !opp_alive || mv.stat_effects.length() > 0 {
+    return
+  }
+  pad_ranks7(opp_ranks)
+  let landed : Array[Bool] = [false, false]
+  let stats = [0, 2]
+  for i in 0..<stats.length() {
+    let stat = stats[i]
+    let delta = self_stage_delta(defender_ability, -1)
+    if delta < 0 {
+      if !ability_blocks_opp_stat_drop(
+          defender_ability,
+          stat,
+          type1~,
+          type2~,
+        ) &&
+        apply_opp_stat_drop(defender_ability, opp_ranks, stat, delta) {
+        landed[i] = true
+      }
+    } else {
+      apply_self_stage_delta(opp_ranks, defender_ability, stat, -1)
+    }
+  }
+  for flag in landed {
+    if flag {
+      apply_opp_drop_reaction(defender_ability, opp_ranks)
+    }
+  }
+}
+
+///|
+/// すてゼリフがぼうおんに防がれるか。かたやぶりは相手のぼうおんだけ貫く。
+pub fn parting_shot_soundproof_blocks(
+  attacker_ability : String,
+  defender_ability : String,
+) -> Bool {
+  defender_ability == "ぼうおん" && !is_mold_breaker_ability(attacker_ability)
 }
 
 ///|
@@ -44,6 +206,7 @@ fn apply_self_switch_after_hit(
   opp_team : Array[Combatant],
   my_team_base : Array[Combatant],
   opp_team_base : Array[Combatant],
+  baton? : Bool = false,
 ) -> SwitchingGameState {
   if bench < 0 {
     return state
@@ -97,20 +260,28 @@ fn apply_self_switch_after_hit(
   let opp_bind = 0
   if is_me {
     my_status[active] = reset_toxic_counter_on_switch(my_status[active])
-    if active < my_leech.length() {
+    if baton {
+      pass_baton_slot(my_leech, my_crit, active, bench)
+    } else if active < my_leech.length() {
       my_leech[active] = false
     }
     clear_flash_fire_slot(my_flash, active)
-    clear_crit_boost_slot(my_crit, active)
+    if !baton {
+      clear_crit_boost_slot(my_crit, active)
+    }
     if active < my_protean.length() {
       my_protean[active] = ""
     }
     clear_traced_slot(my_traced, active)
     apply_regenerator_switch_out(my_team, active, state.my_megaed, my_hps)
-    reset_rank_array(my_ranks)
+    if !baton {
+      reset_rank_array(my_ranks)
+    }
     my_active = bench
-    my_confusion = 0
-    my_perish = 0
+    if !baton {
+      my_confusion = 0
+      my_perish = 0
+    }
     my_stall = 0
     my_protect = 0
     my_two_turn = -1
@@ -145,20 +316,28 @@ fn apply_self_switch_after_hit(
     }
   } else {
     opp_status[active] = reset_toxic_counter_on_switch(opp_status[active])
-    if active < opp_leech.length() {
+    if baton {
+      pass_baton_slot(opp_leech, opp_crit, active, bench)
+    } else if active < opp_leech.length() {
       opp_leech[active] = false
     }
     clear_flash_fire_slot(opp_flash, active)
-    clear_crit_boost_slot(opp_crit, active)
+    if !baton {
+      clear_crit_boost_slot(opp_crit, active)
+    }
     if active < opp_protean.length() {
       opp_protean[active] = ""
     }
     clear_traced_slot(opp_traced, active)
     apply_regenerator_switch_out(opp_team, active, state.opp_megaed, opp_hps)
-    reset_rank_array(opp_ranks)
+    if !baton {
+      reset_rank_array(opp_ranks)
+    }
     opp_active = bench
-    opp_confusion = 0
-    opp_perish = 0
+    if !baton {
+      opp_confusion = 0
+      opp_perish = 0
+    }
     opp_stall = 0
     opp_protect = 0
     opp_two_turn = -1
@@ -235,6 +414,32 @@ fn apply_self_switch_after_hit(
 
 ///|
 /// 命中 leaf の配列へ自己交代を掛ける。`pivot_bench < 0` のときは同じ配列を返す。
+///|
+/// バトンタッチで渡す、モデルが持っている揮発。やどりぎはスロットからスロットへ移し、
+/// きあいだめ相当の急所ブーストも同じ。こんらんとほろびは場の値のまま残す。
+fn pass_baton_slot(
+  leech : Array[Bool],
+  crit : Array[Int],
+  active : Int,
+  bench : Int,
+) -> Unit {
+  let seeded = active >= 0 && active < leech.length() && leech[active]
+  if active >= 0 && active < leech.length() {
+    leech[active] = false
+  }
+  if seeded && bench >= 0 && bench < leech.length() {
+    leech[bench] = true
+  }
+  let boost = if active >= 0 && active < crit.length() { crit[active] } else { 0 }
+  if active >= 0 && active < crit.length() {
+    crit[active] = 0
+  }
+  if bench >= 0 && bench < crit.length() {
+    crit[bench] = boost
+  }
+}
+
+///|
 fn pivot_hit_leaves(
   leaves : Array[(Double, SwitchingGameState)],
   attacker_is_me : Bool,
@@ -244,9 +449,31 @@ fn pivot_hit_leaves(
   opp_team : Array[Combatant],
   my_team_base : Array[Combatant],
   opp_team_base : Array[Combatant],
+  move_name? : String = "",
+  pre_state? : SwitchingGameState? = None,
 ) -> Array[(Double, SwitchingGameState)] {
   if pivot_bench < 0 {
     return leaves
+  }
+  let baton = is_baton_pass(move_name)
+  if is_parting_shot(move_name) {
+    let defender_slot = match pre_state {
+      Some(s) => if attacker_is_me { s.opp_active } else { s.my_active }
+      None => -1
+    }
+    let lands = match pre_state {
+      Some(s) => {
+        let atk_team = if attacker_is_me { my_team } else { opp_team }
+        let def_team = if attacker_is_me { opp_team } else { my_team }
+        parting_shot_lands(
+          s, attacker_is_me, attacker_slot, defender_slot, atk_team, def_team,
+        )
+      }
+      None => false
+    }
+    if !lands {
+      return leaves
+    }
   }
   let out : Array[(Double, SwitchingGameState)] = []
   for leaf in leaves {
@@ -270,7 +497,7 @@ fn pivot_hit_leaves(
         p,
         apply_self_switch_after_hit(
           s, attacker_is_me, pivot_bench, my_team, opp_team, my_team_base,
-          opp_team_base,
+          opp_team_base, baton~,
         ),
       ))
     }

@@ -942,6 +942,7 @@ test "rollout absorbs a redirected bolt without a miss branch" {
     chosen: Some(@doubles.MyLeft),
     priority: 0,
     speed: 90,
+    pivot_squad: -1,
   }
   resolve_actor_sampled(new_double_eval(), state, actor, seeded_rng(1), my, opp)
   assert_true(state.my_hp[0] == 220)

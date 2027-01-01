@@ -264,6 +264,9 @@ fn slot_move_inert(
   if is_screen_move(mv.name) || (screen_live && breaks_screens(mv.name)) {
     return false
   }
+  if is_double_pivot_move(mv.name) {
+    return false
+  }
   if mv.self_ko ||
     breaks_guard(mv.name) ||
     move_touches_hazards(mv.name) ||
@@ -344,6 +347,9 @@ fn prune_effects_cover(
   screen_live? : Bool = false,
 ) -> Bool {
   if screen_kind(keeper.name) != screen_kind(dropped.name) {
+    return false
+  }
+  if is_double_pivot_move(dropped.name) && !is_double_pivot_move(keeper.name) {
     return false
   }
   if screen_live && breaks_screens(keeper.name) != breaks_screens(dropped.name) {

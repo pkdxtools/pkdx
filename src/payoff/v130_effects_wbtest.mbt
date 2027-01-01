@@ -221,6 +221,7 @@ test "doubles bind chips one eighth and blocks switch" {
       chosen: None,
       priority: 0,
       speed: 100,
+      pivot_squad: -1,
     },
     4,
   )
@@ -259,6 +260,7 @@ test "doubles texture retypes the user and clears on switch" {
     chosen: None,
     priority: 0,
     speed: 90,
+    pivot_squad: -1,
   }
   apply_double_conversion(state, actor, my, opp)
   let seen = battle_mon(state, true, 0, my, opp)
@@ -290,6 +292,7 @@ test "doubles chance stat follows the text percent" {
     chosen: Some(@doubles.FoeLeft),
     priority: 0,
     speed: 100,
+    pivot_squad: -1,
   }
   let yes = copy_field(state)
   assert_true(
@@ -356,6 +359,7 @@ test "doubles だくりゅうは命中ランクを下げ stat_live を立てる"
     chosen: Some(@doubles.FoeLeft),
     priority: 0,
     speed: 100,
+    pivot_squad: -1,
   }
   let yes = copy_field(state)
   assert_true(

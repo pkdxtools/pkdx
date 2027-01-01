@@ -147,7 +147,7 @@ test "full paralysis is between always acting and never acting" {
   let actors : Array[DoubleActor] = []
   push_mover(
     actors, false, true, Some(@doubles.Use(0)), [slow, dst_dead(), dst_dead(), dst_dead()],
-    [[0], [7], [7], [7]], field,
+    [[0], [7], [7], [7]], field, [2, 3],
   )
   let halved = double_actor_speed_at(slow, 0) / 2
   assert_true(actors.length() == 1 && actors[0].speed == halved)

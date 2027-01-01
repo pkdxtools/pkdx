@@ -38,7 +38,10 @@ fn has_mega_form(c : Combatant) -> Bool {
 ///|
 fn action_declares_mega(action : @doubles.DoubleAction) -> Bool {
   match action {
-    @doubles.Mega(_) | @doubles.MegaOn(_, _) => true
+    @doubles.Mega(_) |
+    @doubles.MegaOn(_, _) |
+    @doubles.MegaSwitch(_, _) |
+    @doubles.MegaOnSwitch(_, _, _) => true
     _ => false
   }
 }
@@ -242,6 +245,9 @@ fn with_mega_option(action : @doubles.DoubleAction?) -> @doubles.DoubleAction? {
   match action {
     Some(@doubles.Use(i)) => Some(@doubles.Mega(i))
     Some(@doubles.UseOn(i, slot)) => Some(@doubles.MegaOn(i, slot))
+    Some(@doubles.UseSwitch(i, bench)) => Some(@doubles.MegaSwitch(i, bench))
+    Some(@doubles.UseOnSwitch(i, slot, bench)) =>
+      Some(@doubles.MegaOnSwitch(i, slot, bench))
     _ => None
   }
 }

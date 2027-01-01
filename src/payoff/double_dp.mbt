@@ -223,6 +223,7 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     recharge: s.recharge,
     recharge_next: s.recharge_next,
     recharge_hit: s.recharge_hit,
+    pivot_hit: s.pivot_hit,
     entered: copy_hp_row(s.entered),
     follow: copy_hp_row(s.follow),
     rage: copy_hp_row(s.rage),
@@ -466,11 +467,7 @@ fn double_slot_move(
   mon : Combatant,
   action : @doubles.DoubleAction,
 ) -> @model.Move? {
-  let idx = match action {
-    @doubles.Use(i) | @doubles.Mega(i) | @doubles.UseOn(i, _) | @doubles.MegaOn(i, _) =>
-      i
-    @doubles.BenchTo(_) => -1
-  }
+  let idx = double_action_move_index(action)
   if idx >= 0 && idx < mon.moves.length() {
     Some(mon.moves[idx])
   } else {
@@ -480,18 +477,19 @@ fn double_slot_move(
 
 ///|
 fn action_code_of(targets : Array[Int], action : @doubles.DoubleAction) -> Int {
-  match action {
-    @doubles.Use(i) | @doubles.Mega(i) | @doubles.UseOn(i, _) | @doubles.MegaOn(i, _) =>
-      code_at(targets, i)
-    @doubles.BenchTo(_) => -1
+  let idx = double_action_move_index(action)
+  if idx >= 0 {
+    code_at(targets, idx)
+  } else {
+    -1
   }
 }
 
 ///|
 fn chosen_index_of(action : @doubles.DoubleAction) -> Int {
-  match action {
-    @doubles.UseOn(_, slot) | @doubles.MegaOn(_, slot) => slot_index(slot)
-    _ => -1
+  match double_action_chosen(action) {
+    Some(slot) => slot_index(slot)
+    None => -1
   }
 }
 
@@ -822,7 +820,9 @@ fn prune_slot_actions(
                 if pri[k] == pri[i] &&
                   mk == mi &&
                   action_code_of(targets, actions[k]) == code_i &&
-                  chosen_index_of(actions[k]) == chosen_i {
+                  chosen_index_of(actions[k]) == chosen_i &&
+                  double_action_pivot_bench(actions[k]) ==
+                  double_action_pivot_bench(actions[i]) {
                   drop[i] = true
                 }
             }
@@ -841,7 +841,9 @@ fn prune_slot_actions(
                 if pri[k] == pri[i] &&
                   mk.accuracy == mi.accuracy &&
                   action_code_of(targets, actions[k]) == code_i &&
-                  chosen_index_of(actions[k]) == chosen_i {
+                  chosen_index_of(actions[k]) == chosen_i &&
+                  double_action_pivot_bench(actions[k]) ==
+                  double_action_pivot_bench(actions[i]) {
                   let rel = damages_cover(
                     cache, view_i, mk, mi, foes, allies, true, ranks, weather~,
                     field~, flash_lit~, crit_boost~, foe_poisoned~,
@@ -921,8 +923,7 @@ fn same_bench_action(
   right : @doubles.DoubleAction?,
 ) -> Bool {
   match (left, right) {
-    (Some(@doubles.BenchTo(i)), Some(@doubles.BenchTo(j))) => i == j
-    _ => false
+    _ => double_claims_conflict(left, right)
   }
 }
 
@@ -1129,10 +1130,10 @@ fn turn_after_joint(
   apply_pending_entry_hazards(branch, my, opp)
   fire_entry_intimidate(branch, my, opp)
   let actors : Array[DoubleActor] = []
-  push_policy_actor(actors, branch, true, true, my_left, my_targets, my, opp)
-  push_policy_actor(actors, branch, true, false, my_right, my_targets, my, opp)
-  push_policy_actor(actors, branch, false, true, opp_left, opp_targets, my, opp)
-  push_policy_actor(actors, branch, false, false, opp_right, opp_targets, my, opp)
+  push_policy_actor(actors, branch, true, true, my_left, my_targets, my, opp, my_ids)
+  push_policy_actor(actors, branch, true, false, my_right, my_targets, my, opp, my_ids)
+  push_policy_actor(actors, branch, false, true, opp_left, opp_targets, my, opp, opp_ids)
+  push_policy_actor(actors, branch, false, false, opp_right, opp_targets, my, opp, opp_ids)
   let orders = action_orders(actors)
   let finish = fn(s : DoubleFieldHp) -> Double {
     if search.failed.val {

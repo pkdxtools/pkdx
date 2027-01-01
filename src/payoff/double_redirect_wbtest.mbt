@@ -642,6 +642,7 @@ test "faint replacement intimidate is applied before the next hit" {
     chosen: Some(@doubles.MyRight),
     priority: 0,
     speed: 50,
+    pivot_squad: -1,
   }
   resolve_actor_sampled(
     new_double_eval(),

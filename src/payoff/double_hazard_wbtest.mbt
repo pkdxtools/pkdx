@@ -31,6 +31,7 @@ fn dh_actor(is_me : Bool, squad : Int) -> DoubleActor {
     chosen: None,
     priority: 0,
     speed: 1,
+    pivot_squad: -1,
   }
 }
 

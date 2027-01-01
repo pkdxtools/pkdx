@@ -297,7 +297,7 @@ fn without_bound_switch(
   for a in actions {
     match a {
       @doubles.BenchTo(_) => ()
-      _ => out.push(a)
+      _ => out.push(strip_pivot_if_bound(a))
     }
   }
   if out.length() == 0 { actions } else { out }

@@ -832,6 +832,8 @@ fn resolve_attacker_leg(
   my_team_base? : Array[Combatant] = [],
   opp_team_base? : Array[Combatant] = [],
 ) -> Array[(Double, SwitchingGameState)] {
+  let my_team = live_roster(my_team, ws.my_item_consumed)
+  let opp_team = live_roster(opp_team, ws.opp_item_consumed)
   let attacker_for_tt = if attacker_is_me {
     my_team[ws.my_active]
   } else {
@@ -1241,9 +1243,22 @@ fn resolve_attacker_leg(
   } else {
     leaves
   }
+  let def_eff_for_knock = effective_combatant(
+    defender_team_eff[defender_active],
+    def_is_mega,
+  )
+  let after_knock = knock_off_after_hit_leaves(
+    after_protect,
+    attacker_is_me,
+    attacker_active,
+    defender_active,
+    def_eff_for_knock,
+    effective_combatant(atk_c, atk_is_mega).ability,
+    attacker_move,
+  )
   // 設置でも除去でもない技は同じ配列を返す。
   hazard_after_hit_leaves(
-    after_protect,
+    after_knock,
     attacker_is_me,
     attacker_active,
     defender_active,
@@ -1703,6 +1718,8 @@ pub fn transition_with_cache(
   my_pending? : Bool = false,
   opp_pending? : Bool = false,
 ) -> Array[(Double, SwitchingGameState)] {
+  let my_team = live_roster(my_team, state.my_item_consumed)
+  let opp_team = live_roster(opp_team, state.opp_item_consumed)
   // Normalise `Mega(mi)` into `UseMove(mi)` plus a same-turn mega trigger.
   // This keeps the existing per-pair arms minimal and funnels every damage
   // call through the `resolve_moves` helper, which is already rank-aware.
@@ -3002,6 +3019,8 @@ pub fn attempt_turn_with_cache(
   opp_team : Array[Combatant],
   dmg_cache : DamageCache,
 ) -> Array[(Double, SwitchingGameState)] {
+  let my_team = live_roster(my_team, state.my_item_consumed)
+  let opp_team = live_roster(opp_team, state.opp_item_consumed)
   // 命中判定はメガフラグを書く前。このターンの Mega を実効特性・タイプへ渡す。
   let my_mega_trigger = is_mega_action(my_action)
   let opp_mega_trigger = is_mega_action(opp_action)
@@ -4165,6 +4184,8 @@ pub fn value(
       dp_profile_add(dp_profile_nodes)
     }
   }
+  let my_team = live_roster(my_team, state.my_item_consumed)
+  let opp_team = live_roster(opp_team, state.opp_item_consumed)
   let actions_me = alive_actions(
     state.my_active,
     state.my_hps,

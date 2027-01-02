@@ -726,6 +726,7 @@ fn double_hit_parts(
   let input = {
     ..build_input_with_ranks(atk, def, mv, stage, def_stage, weather~, field~, wall~),
     is_double: true,
+    def_item_removable: false,
   }
   let r = @damage.calc_damage(input)
   if r.is_immune {

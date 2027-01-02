@@ -281,7 +281,7 @@ fn build_input_with_ranks(
     def_rank_up_count: 0,
     atk_hp_num: 2,
     atk_hp_den: 2,
-    def_item_removable: false,
+    def_item_removable: knock_off_boosts(mv, dfn),
     multi_hit_mode: @model.MultiHit::Auto,
     disguise_active: false,
     // Protean/Libero ロック中 (`protean_consumed=true`) は attacker の type1 が

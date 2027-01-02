@@ -1174,7 +1174,7 @@ fn team_apply_post_hit(
   // 使用者に失敗する DP 挙動を MC でも再現する。grounded は書き戻し後の
   // raw combatant で解く (メガ前は素の種族。`effective_combatant(_, false)`
   // と同値)。field は現在の field_state[0]。
-  let attacker_c = attacker_team[attacker_active]
+  let attacker_c = consumed_item_view(attacker_team, attacker_active, attacker_consumed)
   let attacker_grounded = @damage.is_grounded(
     type1=attacker_c.pokemon.type1,
     type2=attacker_c.pokemon.type2,
@@ -2750,7 +2750,7 @@ pub fn team_rollout(
   for _ in 0..<turn_limit {
     let a_own_raw = greedy_team_action(
       own_active,
-      own,
+      live_roster(own, own_item_consumed),
       own_hps,
       own_ranks,
       opp_active,
@@ -2767,7 +2767,7 @@ pub fn team_rollout(
       my_flash_fire=own_flash_fire,
       can_switch=bind_switch_free(
         own_bind,
-        own[own_active],
+        consumed_item_view(own, own_active, own_item_consumed),
         false,
         if own_active < own_protean_locked.length() {
           own_protean_locked[own_active]
@@ -2791,7 +2791,7 @@ pub fn team_rollout(
     )
     let a_opp_raw = greedy_team_action(
       opp_active,
-      opp,
+      live_roster(opp, opp_item_consumed),
       opp_hps,
       opp_ranks,
       own_active,
@@ -2808,7 +2808,7 @@ pub fn team_rollout(
       my_flash_fire=opp_flash_fire,
       can_switch=bind_switch_free(
         opp_bind,
-        opp[opp_active],
+        consumed_item_view(opp, opp_active, opp_item_consumed),
         false,
         if opp_active < opp_protean_locked.length() {
           opp_protean_locked[opp_active]
@@ -2840,7 +2840,7 @@ pub fn team_rollout(
             own_hps,
             bind_switch_free(
               own_bind,
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               false,
               if own_active < own_protean_locked.length() {
                 own_protean_locked[own_active]
@@ -2862,7 +2862,7 @@ pub fn team_rollout(
             opp_hps,
             bind_switch_free(
               opp_bind,
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               false,
               if opp_active < opp_protean_locked.length() {
                 opp_protean_locked[opp_active]
@@ -2966,11 +2966,11 @@ pub fn team_rollout(
         // こおり: 両者が技を出し、こちらが凍っている / 相手の技が凍らせうるとき、解凍抽選と命中を
         // 行動時点 (Step 3) で振る (DP `freeze_roll_deferred` と同じ規則)。ここでは仮の値を置く。
         let own_thaws = match ao {
-          TmUseMove(mi) | TmSelfSwitch(mi, _) => mc_move_thaws_user(own[own_active], own[own_active].moves[mi])
+          TmUseMove(mi) | TmSelfSwitch(mi, _) => mc_move_thaws_user(consumed_item_view(own, own_active, own_item_consumed), own[own_active].moves[mi])
           _ => false
         }
         let opp_thaws = match ap {
-          TmUseMove(mi) | TmSelfSwitch(mi, _) => mc_move_thaws_user(opp[opp_active], opp[opp_active].moves[mi])
+          TmUseMove(mi) | TmSelfSwitch(mi, _) => mc_move_thaws_user(consumed_item_view(opp, opp_active, opp_item_consumed), opp[opp_active].moves[mi])
           _ => false
         }
         let own_pending_on = match (ao, ap) {
@@ -2989,14 +2989,14 @@ pub fn team_rollout(
                 Some(own[own_active].moves[mi]),
                 foe_ability=own[own_active].ability,
                 foe_hp=own_hps[own_active],
-                foe_max_hp=combatant_max_hp(own[own_active]),
+                foe_max_hp=combatant_max_hp(consumed_item_view(own, own_active, own_item_consumed)),
               ),
             ) ||
             (own_confusion > 0 && !own_start_recharging) ||
             mc_confusion_can_land(
               opp[opp_active].moves[mj],
-              opp[opp_active],
-              own[own_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
+              consumed_item_view(own, own_active, own_item_consumed),
               field_state[0],
               own_protean_locked[own_active],
             ) ||
@@ -3006,8 +3006,8 @@ pub fn team_rollout(
               opp_hps[opp_active],
               own_start_recharging,
               opp[opp_active].moves[mj],
-              opp[opp_active],
-              own[own_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
+              consumed_item_view(own, own_active, own_item_consumed),
             )
           _ => false
         }
@@ -3027,14 +3027,14 @@ pub fn team_rollout(
                 Some(opp[opp_active].moves[mj]),
                 foe_ability=opp[opp_active].ability,
                 foe_hp=opp_hps[opp_active],
-                foe_max_hp=combatant_max_hp(opp[opp_active]),
+                foe_max_hp=combatant_max_hp(consumed_item_view(opp, opp_active, opp_item_consumed)),
               ),
             ) ||
             (opp_confusion > 0 && !opp_start_recharging) ||
             mc_confusion_can_land(
               own[own_active].moves[mi],
-              own[own_active],
-              opp[opp_active],
+              consumed_item_view(own, own_active, own_item_consumed),
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               field_state[0],
               opp_protean_locked[opp_active],
             ) ||
@@ -3044,8 +3044,8 @@ pub fn team_rollout(
               own_hps[own_active],
               opp_start_recharging,
               own[own_active].moves[mi],
-              own[own_active],
-              opp[opp_active],
+              consumed_item_view(own, own_active, own_item_consumed),
+              consumed_item_view(opp, opp_active, opp_item_consumed),
             )
           _ => false
         }
@@ -3067,7 +3067,7 @@ pub fn team_rollout(
               own_attempt_acts = false
             } else if own_pending_on {
               own_pending_acc = mc_attempt_accuracy(
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own[own_active].moves[mi],
                 preview_traced_combatant(
                   opp[opp_acc_slot], opp_switches, own[own_active].ability,
@@ -3085,7 +3085,7 @@ pub fn team_rollout(
                 rng,
                 own_status[own_active],
                 mc_attempt_accuracy(
-                  own[own_active],
+                  consumed_item_view(own, own_active, own_item_consumed),
                   own[own_active].moves[mi],
                   preview_traced_combatant(
                     opp[opp_acc_slot], opp_switches, own[own_active].ability,
@@ -3107,7 +3107,7 @@ pub fn team_rollout(
               own_missed = missed
               if self_hit {
                 mc_apply_confusion_self_hit(
-                  own_hps, own_active, own[own_active], own_ranks, st,
+                  own_hps, own_active, consumed_item_view(own, own_active, own_item_consumed), own_ranks, st,
                   weather_state[0], field_state[0], own_item_consumed,
                 )
               }
@@ -3115,7 +3115,7 @@ pub fn team_rollout(
               let (st, acts, missed) = mc_resolve_attempt(
                 own_status[own_active],
                 mc_attempt_accuracy(
-                  own[own_active],
+                  consumed_item_view(own, own_active, own_item_consumed),
                   own[own_active].moves[mi],
                   preview_traced_combatant(
                     opp[opp_acc_slot], opp_switches, own[own_active].ability,
@@ -3143,7 +3143,7 @@ pub fn team_rollout(
               opp_attempt_acts = false
             } else if opp_pending_on {
               opp_pending_acc = mc_attempt_accuracy(
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp[opp_active].moves[mi],
                 preview_traced_combatant(
                   own[own_acc_slot], own_switches, opp[opp_active].ability,
@@ -3161,7 +3161,7 @@ pub fn team_rollout(
                 rng,
                 opp_status[opp_active],
                 mc_attempt_accuracy(
-                  opp[opp_active],
+                  consumed_item_view(opp, opp_active, opp_item_consumed),
                   opp[opp_active].moves[mi],
                   preview_traced_combatant(
                     own[own_acc_slot], own_switches, opp[opp_active].ability,
@@ -3183,7 +3183,7 @@ pub fn team_rollout(
               opp_missed = missed
               if self_hit {
                 mc_apply_confusion_self_hit(
-                  opp_hps, opp_active, opp[opp_active], opp_ranks, st,
+                  opp_hps, opp_active, consumed_item_view(opp, opp_active, opp_item_consumed), opp_ranks, st,
                   weather_state[0], field_state[0], opp_item_consumed,
                 )
               }
@@ -3191,7 +3191,7 @@ pub fn team_rollout(
               let (st, acts, missed) = mc_resolve_attempt(
                 opp_status[opp_active],
                 mc_attempt_accuracy(
-                  opp[opp_active],
+                  consumed_item_view(opp, opp_active, opp_item_consumed),
                   opp[opp_active].moves[mi],
                   preview_traced_combatant(
                     own[own_acc_slot], own_switches, opp[opp_active].ability,
@@ -3228,7 +3228,7 @@ pub fn team_rollout(
               own[own_active].ability,
               own_hps,
               own_active,
-              combatant_max_hp(own[own_active]),
+              combatant_max_hp(consumed_item_view(own, own_active, own_item_consumed)),
             )
             own_status[own_active] = reset_toxic_counter_on_switch(
               own_status[own_active],
@@ -3266,7 +3266,7 @@ pub fn team_rollout(
               opp[opp_active].ability,
               opp_hps,
               opp_active,
-              combatant_max_hp(opp[opp_active]),
+              combatant_max_hp(consumed_item_view(opp, opp_active, opp_item_consumed)),
             )
             opp_status[opp_active] = reset_toxic_counter_on_switch(
               opp_status[opp_active],
@@ -3443,11 +3443,11 @@ pub fn team_rollout(
           let mv_own = own[own_active].moves[mi_own]
           let mv_opp = opp[opp_active].moves[mi_opp]
           let staged_spe_own = effective_speed(
-            combatant_speed(own[own_active]),
+            combatant_speed(consumed_item_view(own, own_active, own_item_consumed)),
             own_ranks[4],
           )
           let staged_spe_opp = effective_speed(
-            combatant_speed(opp[opp_active]),
+            combatant_speed(consumed_item_view(opp, opp_active, opp_item_consumed)),
             opp_ranks[4],
           )
           // ランク → スカーフ → まひ。スカーフ以外は staged そのもの。
@@ -3472,20 +3472,20 @@ pub fn team_rollout(
             base_spe_opp
           }
           let s = turn_order_sign(
-            own[own_active],
+            consumed_item_view(own, own_active, own_item_consumed),
             effective_priority(
               own[own_active].ability,
               mv_own,
               own_hps[own_active],
-              combatant_max_hp(own[own_active]),
+              combatant_max_hp(consumed_item_view(own, own_active, own_item_consumed)),
             ),
             eff_spe_own,
-            opp[opp_active],
+            consumed_item_view(opp, opp_active, opp_item_consumed),
             effective_priority(
               opp[opp_active].ability,
               mv_opp,
               opp_hps[opp_active],
-              combatant_max_hp(opp[opp_active]),
+              combatant_max_hp(consumed_item_view(opp, opp_active, opp_item_consumed)),
             ),
             eff_spe_opp,
           )
@@ -3515,7 +3515,7 @@ pub fn team_rollout(
                 own_missed = missed
                 if self_hit {
                   mc_apply_confusion_self_hit(
-                    own_hps, own_active, own[own_active], own_ranks, st,
+                    own_hps, own_active, consumed_item_view(own, own_active, own_item_consumed), own_ranks, st,
                     weather_state[0], field_state[0], own_item_consumed,
                   )
                 }
@@ -3529,7 +3529,7 @@ pub fn team_rollout(
                 own_missed = missed
                 if self_hit {
                   mc_apply_confusion_self_hit(
-                    own_hps, own_active, own[own_active], own_ranks, st,
+                    own_hps, own_active, consumed_item_view(own, own_active, own_item_consumed), own_ranks, st,
                     weather_state[0], field_state[0], own_item_consumed,
                   )
                 }
@@ -3556,9 +3556,9 @@ pub fn team_rollout(
               mc_status_fail_before_hit(
                 mv_own,
                 Some(mv_opp),
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
                 field_state[0],
                 weather_state[0],
@@ -3567,7 +3567,7 @@ pub fn team_rollout(
               record_protean_lock(
                 own_protean_locked,
                 own_active,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 mv_own,
                 weather_state[0],
               )
@@ -3577,9 +3577,9 @@ pub fn team_rollout(
               !mc_attack_negated(
                 mv_own,
                 Some(mv_opp),
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
                 field_state[0],
                 opp_protean_locked[opp_active],
@@ -3631,6 +3631,7 @@ pub fn team_rollout(
                 def_sub_io=opp_sub_arr,
               )
               opp_hps[opp_active] = res_hp
+              knock_off_mc_after_hit(mv_own, before, res_hp, own_hps[own_active], own[own_active].ability, consumed_item_view(opp, opp_active, opp_item_consumed), opp_item_consumed, opp_active)
               own_sub_hit = res_sub_blocks
               own_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -3648,7 +3649,7 @@ pub fn team_rollout(
                 opp_disguise_busted[opp_active] = true
               }
               if res_immune {
-                mc_apply_crash(own_hps, own_active, own[own_active], mv_own)
+                mc_apply_crash(own_hps, own_active, consumed_item_view(own, own_active, own_item_consumed), mv_own)
               }
               team_apply_post_hit(
                 own_hps, own_active, own_ranks, own_must_recharge, own_status, own_wish_turns,
@@ -3671,14 +3672,14 @@ pub fn team_rollout(
               record_protean_lock(
                 own_protean_locked,
                 own_active,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 mv_own,
                 weather_state[0],
               )
               mc_try_apply_status(
                 rng,
                 mv_own,
-                opp,
+                live_roster(opp, opp_item_consumed),
                 opp_hps,
                 opp_status,
                 opp_active,
@@ -3692,7 +3693,7 @@ pub fn team_rollout(
               opp_confusion = mc_apply_confusion(
                 rng,
                 mv_own,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
                 opp_confusion,
                 field_state[0],
@@ -3703,8 +3704,8 @@ pub fn team_rollout(
               )
               let (own_attract_next, opp_attract_next) = mc_apply_attract_effects(
                 rng, mv_own,
-                own[own_active], own_hps[own_active], own_attract, own_item_consumed, own_active,
-                opp[opp_active], opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
+                consumed_item_view(own, own_active, own_item_consumed), own_hps[own_active], own_attract, own_item_consumed, own_active,
+                consumed_item_view(opp, opp_active, opp_item_consumed), opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
                 res_immune, before - res_hp,
               )
               own_attract = own_attract_next
@@ -3714,10 +3715,10 @@ pub fn team_rollout(
               )
               let (own_perish_n, opp_perish_n) = mc_apply_perish(
                 mv_own,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
                 own_perish,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
                 opp_perish,
                 charged_vanish_name(opp, opp_active, opp_two_buf[0]),
@@ -3737,7 +3738,7 @@ pub fn team_rollout(
                 rng,
                 mv_own,
                 own[own_active].ability,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 before,
                 res_hp,
                 res_immune,
@@ -3763,7 +3764,7 @@ pub fn team_rollout(
               record_protean_lock(
                 own_protean_locked,
                 own_active,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 mv_own,
                 weather_state[0],
               )
@@ -3857,7 +3858,7 @@ pub fn team_rollout(
                 opp_missed = missed
                 if self_hit {
                   mc_apply_confusion_self_hit(
-                    opp_hps, opp_active, opp[opp_active], opp_ranks, st,
+                    opp_hps, opp_active, consumed_item_view(opp, opp_active, opp_item_consumed), opp_ranks, st,
                     weather_state[0], field_state[0], opp_item_consumed,
                   )
                 }
@@ -3871,7 +3872,7 @@ pub fn team_rollout(
                 opp_missed = missed
                 if self_hit {
                   mc_apply_confusion_self_hit(
-                    opp_hps, opp_active, opp[opp_active], opp_ranks, st,
+                    opp_hps, opp_active, consumed_item_view(opp, opp_active, opp_item_consumed), opp_ranks, st,
                     weather_state[0], field_state[0], opp_item_consumed,
                   )
                 }
@@ -3904,9 +3905,9 @@ pub fn team_rollout(
               mc_status_fail_before_hit(
                 mv_opp,
                 Some(mv_own),
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
                 field_state[0],
                 weather_state[0],
@@ -3915,7 +3916,7 @@ pub fn team_rollout(
               record_protean_lock(
                 opp_protean_locked,
                 opp_active,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 mv_opp,
                 weather_state[0],
               )
@@ -3929,9 +3930,9 @@ pub fn team_rollout(
               !mc_attack_negated(
                 mv_opp,
                 Some(mv_own),
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
                 field_state[0],
                 own_protean_locked[own_active],
@@ -3986,6 +3987,7 @@ pub fn team_rollout(
                 def_sub_io=own_sub_arr,
               )
               own_hps[own_active] = res_hp
+              knock_off_mc_after_hit(mv_opp, before, res_hp, opp_hps[opp_active], opp[opp_active].ability, consumed_item_view(own, own_active, own_item_consumed), own_item_consumed, own_active)
               opp_sub_hit = res_sub_blocks
               opp_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -4003,7 +4005,7 @@ pub fn team_rollout(
                 own_disguise_busted[own_active] = true
               }
               if res_immune {
-                mc_apply_crash(opp_hps, opp_active, opp[opp_active], mv_opp)
+                mc_apply_crash(opp_hps, opp_active, consumed_item_view(opp, opp_active, opp_item_consumed), mv_opp)
               }
               team_apply_post_hit(
                 opp_hps, opp_active, opp_ranks, opp_must_recharge, opp_status, opp_wish_turns,
@@ -4026,14 +4028,14 @@ pub fn team_rollout(
               record_protean_lock(
                 opp_protean_locked,
                 opp_active,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 mv_opp,
                 weather_state[0],
               )
               mc_try_apply_status(
                 rng,
                 mv_opp,
-                own,
+                live_roster(own, own_item_consumed),
                 own_hps,
                 own_status,
                 own_active,
@@ -4047,7 +4049,7 @@ pub fn team_rollout(
               own_confusion = mc_apply_confusion(
                 rng,
                 mv_opp,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
                 own_confusion,
                 field_state[0],
@@ -4058,8 +4060,8 @@ pub fn team_rollout(
               )
               let (opp_attract_next, own_attract_next) = mc_apply_attract_effects(
                 rng, mv_opp,
-                opp[opp_active], opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
-                own[own_active], own_hps[own_active], own_attract, own_item_consumed, own_active,
+                consumed_item_view(opp, opp_active, opp_item_consumed), opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
+                consumed_item_view(own, own_active, own_item_consumed), own_hps[own_active], own_attract, own_item_consumed, own_active,
                 res_immune, before - res_hp,
               )
               opp_attract = opp_attract_next
@@ -4069,10 +4071,10 @@ pub fn team_rollout(
               )
               let (opp_perish_n, own_perish_n) = mc_apply_perish(
                 mv_opp,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
                 opp_perish,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
                 own_perish,
                 charged_vanish_name(own, own_active, own_two_buf[0]),
@@ -4095,7 +4097,7 @@ pub fn team_rollout(
               record_protean_lock(
                 opp_protean_locked,
                 opp_active,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 mv_opp,
                 weather_state[0],
               )
@@ -4158,7 +4160,7 @@ pub fn team_rollout(
                 opp_missed = missed
                 if self_hit {
                   mc_apply_confusion_self_hit(
-                    opp_hps, opp_active, opp[opp_active], opp_ranks, st,
+                    opp_hps, opp_active, consumed_item_view(opp, opp_active, opp_item_consumed), opp_ranks, st,
                     weather_state[0], field_state[0], opp_item_consumed,
                   )
                 }
@@ -4172,7 +4174,7 @@ pub fn team_rollout(
                 opp_missed = missed
                 if self_hit {
                   mc_apply_confusion_self_hit(
-                    opp_hps, opp_active, opp[opp_active], opp_ranks, st,
+                    opp_hps, opp_active, consumed_item_view(opp, opp_active, opp_item_consumed), opp_ranks, st,
                     weather_state[0], field_state[0], opp_item_consumed,
                   )
                 }
@@ -4198,9 +4200,9 @@ pub fn team_rollout(
               mc_status_fail_before_hit(
                 mv_opp,
                 Some(mv_own),
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
                 field_state[0],
                 weather_state[0],
@@ -4209,7 +4211,7 @@ pub fn team_rollout(
               record_protean_lock(
                 opp_protean_locked,
                 opp_active,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 mv_opp,
                 weather_state[0],
               )
@@ -4219,9 +4221,9 @@ pub fn team_rollout(
               !mc_attack_negated(
                 mv_opp,
                 Some(mv_own),
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
                 field_state[0],
                 own_protean_locked[own_active],
@@ -4273,6 +4275,7 @@ pub fn team_rollout(
                 def_sub_io=own_sub_arr,
               )
               own_hps[own_active] = res_hp
+              knock_off_mc_after_hit(mv_opp, before, res_hp, opp_hps[opp_active], opp[opp_active].ability, consumed_item_view(own, own_active, own_item_consumed), own_item_consumed, own_active)
               opp_sub_hit = res_sub_blocks
               opp_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -4290,7 +4293,7 @@ pub fn team_rollout(
                 own_disguise_busted[own_active] = true
               }
               if res_immune {
-                mc_apply_crash(opp_hps, opp_active, opp[opp_active], mv_opp)
+                mc_apply_crash(opp_hps, opp_active, consumed_item_view(opp, opp_active, opp_item_consumed), mv_opp)
               }
               team_apply_post_hit(
                 opp_hps, opp_active, opp_ranks, opp_must_recharge, opp_status, opp_wish_turns,
@@ -4313,14 +4316,14 @@ pub fn team_rollout(
               record_protean_lock(
                 opp_protean_locked,
                 opp_active,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 mv_opp,
                 weather_state[0],
               )
               mc_try_apply_status(
                 rng,
                 mv_opp,
-                own,
+                live_roster(own, own_item_consumed),
                 own_hps,
                 own_status,
                 own_active,
@@ -4334,7 +4337,7 @@ pub fn team_rollout(
               own_confusion = mc_apply_confusion(
                 rng,
                 mv_opp,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
                 own_confusion,
                 field_state[0],
@@ -4345,8 +4348,8 @@ pub fn team_rollout(
               )
               let (opp_attract_next, own_attract_next) = mc_apply_attract_effects(
                 rng, mv_opp,
-                opp[opp_active], opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
-                own[own_active], own_hps[own_active], own_attract, own_item_consumed, own_active,
+                consumed_item_view(opp, opp_active, opp_item_consumed), opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
+                consumed_item_view(own, own_active, own_item_consumed), own_hps[own_active], own_attract, own_item_consumed, own_active,
                 res_immune, before - res_hp,
               )
               opp_attract = opp_attract_next
@@ -4356,10 +4359,10 @@ pub fn team_rollout(
               )
               let (opp_perish_n, own_perish_n) = mc_apply_perish(
                 mv_opp,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
                 opp_perish,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
                 own_perish,
                 charged_vanish_name(own, own_active, own_two_buf[0]),
@@ -4379,7 +4382,7 @@ pub fn team_rollout(
                 rng,
                 mv_opp,
                 opp[opp_active].ability,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 before,
                 res_hp,
                 res_immune,
@@ -4405,7 +4408,7 @@ pub fn team_rollout(
               record_protean_lock(
                 opp_protean_locked,
                 opp_active,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 mv_opp,
                 weather_state[0],
               )
@@ -4499,7 +4502,7 @@ pub fn team_rollout(
                 own_missed = missed
                 if self_hit {
                   mc_apply_confusion_self_hit(
-                    own_hps, own_active, own[own_active], own_ranks, st,
+                    own_hps, own_active, consumed_item_view(own, own_active, own_item_consumed), own_ranks, st,
                     weather_state[0], field_state[0], own_item_consumed,
                   )
                 }
@@ -4513,7 +4516,7 @@ pub fn team_rollout(
                 own_missed = missed
                 if self_hit {
                   mc_apply_confusion_self_hit(
-                    own_hps, own_active, own[own_active], own_ranks, st,
+                    own_hps, own_active, consumed_item_view(own, own_active, own_item_consumed), own_ranks, st,
                     weather_state[0], field_state[0], own_item_consumed,
                   )
                 }
@@ -4546,9 +4549,9 @@ pub fn team_rollout(
               mc_status_fail_before_hit(
                 mv_own,
                 Some(mv_opp),
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
                 field_state[0],
                 weather_state[0],
@@ -4557,7 +4560,7 @@ pub fn team_rollout(
               record_protean_lock(
                 own_protean_locked,
                 own_active,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 mv_own,
                 weather_state[0],
               )
@@ -4571,9 +4574,9 @@ pub fn team_rollout(
               !mc_attack_negated(
                 mv_own,
                 Some(mv_opp),
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
                 field_state[0],
                 opp_protean_locked[opp_active],
@@ -4626,6 +4629,7 @@ pub fn team_rollout(
                 def_sub_io=opp_sub_arr,
               )
               opp_hps[opp_active] = res_hp
+              knock_off_mc_after_hit(mv_own, before, res_hp, own_hps[own_active], own[own_active].ability, consumed_item_view(opp, opp_active, opp_item_consumed), opp_item_consumed, opp_active)
               own_sub_hit = res_sub_blocks
               own_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -4643,7 +4647,7 @@ pub fn team_rollout(
                 opp_disguise_busted[opp_active] = true
               }
               if res_immune {
-                mc_apply_crash(own_hps, own_active, own[own_active], mv_own)
+                mc_apply_crash(own_hps, own_active, consumed_item_view(own, own_active, own_item_consumed), mv_own)
               }
               team_apply_post_hit(
                 own_hps, own_active, own_ranks, own_must_recharge, own_status, own_wish_turns,
@@ -4666,14 +4670,14 @@ pub fn team_rollout(
               record_protean_lock(
                 own_protean_locked,
                 own_active,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 mv_own,
                 weather_state[0],
               )
               mc_try_apply_status(
                 rng,
                 mv_own,
-                opp,
+                live_roster(opp, opp_item_consumed),
                 opp_hps,
                 opp_status,
                 opp_active,
@@ -4687,7 +4691,7 @@ pub fn team_rollout(
               opp_confusion = mc_apply_confusion(
                 rng,
                 mv_own,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
                 opp_confusion,
                 field_state[0],
@@ -4698,8 +4702,8 @@ pub fn team_rollout(
               )
               let (own_attract_next, opp_attract_next) = mc_apply_attract_effects(
                 rng, mv_own,
-                own[own_active], own_hps[own_active], own_attract, own_item_consumed, own_active,
-                opp[opp_active], opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
+                consumed_item_view(own, own_active, own_item_consumed), own_hps[own_active], own_attract, own_item_consumed, own_active,
+                consumed_item_view(opp, opp_active, opp_item_consumed), opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
                 res_immune, before - res_hp,
               )
               own_attract = own_attract_next
@@ -4709,10 +4713,10 @@ pub fn team_rollout(
               )
               let (own_perish_n, opp_perish_n) = mc_apply_perish(
                 mv_own,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 own_hps[own_active],
                 own_perish,
-                opp[opp_active],
+                consumed_item_view(opp, opp_active, opp_item_consumed),
                 opp_hps[opp_active],
                 opp_perish,
                 charged_vanish_name(opp, opp_active, opp_two_buf[0]),
@@ -4735,7 +4739,7 @@ pub fn team_rollout(
               record_protean_lock(
                 own_protean_locked,
                 own_active,
-                own[own_active],
+                consumed_item_view(own, own_active, own_item_consumed),
                 mv_own,
                 weather_state[0],
               )
@@ -4800,9 +4804,9 @@ pub fn team_rollout(
             mc_status_fail_before_hit(
               mv_own,
               None,
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               own_hps[own_active],
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               opp_hps[opp_active],
               field_state[0],
               weather_state[0],
@@ -4811,7 +4815,7 @@ pub fn team_rollout(
             record_protean_lock(
               own_protean_locked,
               own_active,
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               mv_own,
               weather_state[0],
             )
@@ -4821,9 +4825,9 @@ pub fn team_rollout(
             !mc_attack_negated(
               mv_own,
               None,
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               own_hps[own_active],
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               opp_hps[opp_active],
               field_state[0],
               opp_protean_locked[opp_active],
@@ -4875,6 +4879,7 @@ pub fn team_rollout(
               def_sub_io=opp_sub_arr,
             )
             opp_hps[opp_active] = res_hp
+            knock_off_mc_after_hit(mv_own, before, res_hp, own_hps[own_active], own[own_active].ability, consumed_item_view(opp, opp_active, opp_item_consumed), opp_item_consumed, opp_active)
             own_sub_hit = res_sub_blocks
             own_connected = !res_immune &&
               mc_parting_shot_keeps_switch(
@@ -4892,7 +4897,7 @@ pub fn team_rollout(
               opp_disguise_busted[opp_active] = true
             }
             if res_immune {
-              mc_apply_crash(own_hps, own_active, own[own_active], mv_own)
+              mc_apply_crash(own_hps, own_active, consumed_item_view(own, own_active, own_item_consumed), mv_own)
             }
             team_apply_post_hit(
               own_hps, own_active, own_ranks, own_must_recharge, own_status, own_wish_turns,
@@ -4915,14 +4920,14 @@ pub fn team_rollout(
             record_protean_lock(
               own_protean_locked,
               own_active,
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               mv_own,
               weather_state[0],
             )
             mc_try_apply_status(
               rng,
               mv_own,
-              opp,
+              live_roster(opp, opp_item_consumed),
               opp_hps,
               opp_status,
               opp_active,
@@ -4936,7 +4941,7 @@ pub fn team_rollout(
             opp_confusion = mc_apply_confusion(
               rng,
               mv_own,
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               opp_hps[opp_active],
               opp_confusion,
               field_state[0],
@@ -4947,8 +4952,8 @@ pub fn team_rollout(
             )
             let (own_attract_next, opp_attract_next) = mc_apply_attract_effects(
               rng, mv_own,
-              own[own_active], own_hps[own_active], own_attract, own_item_consumed, own_active,
-              opp[opp_active], opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
+              consumed_item_view(own, own_active, own_item_consumed), own_hps[own_active], own_attract, own_item_consumed, own_active,
+              consumed_item_view(opp, opp_active, opp_item_consumed), opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
               res_immune, before - res_hp,
             )
             own_attract = own_attract_next
@@ -4958,10 +4963,10 @@ pub fn team_rollout(
             )
             let (own_perish_n, opp_perish_n) = mc_apply_perish(
               mv_own,
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               own_hps[own_active],
               own_perish,
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               opp_hps[opp_active],
               opp_perish,
               charged_vanish_name(opp, opp_active, opp_two_buf[0]),
@@ -4984,7 +4989,7 @@ pub fn team_rollout(
             record_protean_lock(
               own_protean_locked,
               own_active,
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               mv_own,
               weather_state[0],
             )
@@ -5048,9 +5053,9 @@ pub fn team_rollout(
             mc_status_fail_before_hit(
               mv_opp,
               None,
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               opp_hps[opp_active],
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               own_hps[own_active],
               field_state[0],
               weather_state[0],
@@ -5059,7 +5064,7 @@ pub fn team_rollout(
             record_protean_lock(
               opp_protean_locked,
               opp_active,
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               mv_opp,
               weather_state[0],
             )
@@ -5069,9 +5074,9 @@ pub fn team_rollout(
             !mc_attack_negated(
               mv_opp,
               None,
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               opp_hps[opp_active],
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               own_hps[own_active],
               field_state[0],
               own_protean_locked[own_active],
@@ -5123,6 +5128,7 @@ pub fn team_rollout(
               def_sub_io=own_sub_arr,
             )
             own_hps[own_active] = res_hp
+            knock_off_mc_after_hit(mv_opp, before, res_hp, opp_hps[opp_active], opp[opp_active].ability, consumed_item_view(own, own_active, own_item_consumed), own_item_consumed, own_active)
             opp_sub_hit = res_sub_blocks
             opp_connected = !res_immune &&
               mc_parting_shot_keeps_switch(
@@ -5140,7 +5146,7 @@ pub fn team_rollout(
               own_disguise_busted[own_active] = true
             }
             if res_immune {
-              mc_apply_crash(opp_hps, opp_active, opp[opp_active], mv_opp)
+              mc_apply_crash(opp_hps, opp_active, consumed_item_view(opp, opp_active, opp_item_consumed), mv_opp)
             }
             team_apply_post_hit(
               opp_hps, opp_active, opp_ranks, opp_must_recharge, opp_status, opp_wish_turns,
@@ -5163,14 +5169,14 @@ pub fn team_rollout(
             record_protean_lock(
               opp_protean_locked,
               opp_active,
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               mv_opp,
               weather_state[0],
             )
             mc_try_apply_status(
               rng,
               mv_opp,
-              own,
+              live_roster(own, own_item_consumed),
               own_hps,
               own_status,
               own_active,
@@ -5184,7 +5190,7 @@ pub fn team_rollout(
             own_confusion = mc_apply_confusion(
               rng,
               mv_opp,
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               own_hps[own_active],
               own_confusion,
               field_state[0],
@@ -5195,8 +5201,8 @@ pub fn team_rollout(
             )
             let (opp_attract_next, own_attract_next) = mc_apply_attract_effects(
               rng, mv_opp,
-              opp[opp_active], opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
-              own[own_active], own_hps[own_active], own_attract, own_item_consumed, own_active,
+              consumed_item_view(opp, opp_active, opp_item_consumed), opp_hps[opp_active], opp_attract, opp_item_consumed, opp_active,
+              consumed_item_view(own, own_active, own_item_consumed), own_hps[own_active], own_attract, own_item_consumed, own_active,
               res_immune, before - res_hp,
             )
             opp_attract = opp_attract_next
@@ -5206,10 +5212,10 @@ pub fn team_rollout(
             )
             let (opp_perish_n, own_perish_n) = mc_apply_perish(
               mv_opp,
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               opp_hps[opp_active],
               opp_perish,
-              own[own_active],
+              consumed_item_view(own, own_active, own_item_consumed),
               own_hps[own_active],
               own_perish,
               charged_vanish_name(own, own_active, own_two_buf[0]),
@@ -5232,7 +5238,7 @@ pub fn team_rollout(
             record_protean_lock(
               opp_protean_locked,
               opp_active,
-              opp[opp_active],
+              consumed_item_view(opp, opp_active, opp_item_consumed),
               mv_opp,
               weather_state[0],
             )
@@ -5404,8 +5410,8 @@ pub fn team_rollout(
         // DP 側のヘルパー (`apply_sand_damage_active` / `eot_leftovers_heal` /
         // `eot_slip_active` / `add_hp_capped` / `sub_hp_floor0`) を直接呼び、
         // 二重実装の乖離リスクを排除する (= 単一ソース)。
-        let own_max = combatant_max_hp(own[own_active])
-        let opp_max = combatant_max_hp(opp[opp_active])
+        let own_max = combatant_max_hp(consumed_item_view(own, own_active, own_item_consumed))
+        let opp_max = combatant_max_hp(consumed_item_view(opp, opp_active, opp_item_consumed))
 
         // === Step 4.1: 天候ダメ (Sand chip) ===
         apply_sand_damage_active(
@@ -5449,12 +5455,12 @@ pub fn team_rollout(
         own_hps[own_active] = eot_leftovers_heal(
           own_hps[own_active],
           own_max,
-          own[own_active].item,
+          consumed_item_view(own, own_active, own_item_consumed).item,
         )
         opp_hps[opp_active] = eot_leftovers_heal(
           opp_hps[opp_active],
           opp_max,
-          opp[opp_active].item,
+          consumed_item_view(opp, opp_active, opp_item_consumed).item,
         )
 
         // === Step 4.2-bis: グラスフィールド回復 (Stage H parity) ===
@@ -5467,7 +5473,7 @@ pub fn team_rollout(
         apply_grassy_heal_active(
           own_active,
           own_hps,
-          own,
+          live_roster(own, own_item_consumed),
           own_megaed,
           own_max,
           field_state[0],
@@ -5475,7 +5481,7 @@ pub fn team_rollout(
         apply_grassy_heal_active(
           opp_active,
           opp_hps,
-          opp,
+          live_roster(opp, opp_item_consumed),
           opp_megaed,
           opp_max,
           field_state[0],
@@ -5531,7 +5537,7 @@ pub fn team_rollout(
         // === Step 4.4: 状態異常 slip ===
         // DP 側 `eot_slip_active` を直接呼ぶ。分母も DP と同じ
         // `combatant_max_hp` (バトルの HP プール)。
-        let own_c = own[own_active]
+        let own_c = consumed_item_view(own, own_active, own_item_consumed)
         let (new_own_hp, new_own_st) = eot_slip_active(
           own_hps[own_active],
           combatant_max_hp(own_c),
@@ -5543,7 +5549,7 @@ pub fn team_rollout(
         )
         own_hps[own_active] = new_own_hp
         own_status[own_active] = new_own_st
-        let opp_c = opp[opp_active]
+        let opp_c = consumed_item_view(opp, opp_active, opp_item_consumed)
         let (new_opp_hp, new_opp_st) = eot_slip_active(
           opp_hps[opp_active],
           combatant_max_hp(opp_c),
@@ -5592,8 +5598,8 @@ pub fn team_rollout(
             opp_perish,
             own_hps[own_active],
             opp_hps[opp_active],
-            own[own_active],
-            opp[opp_active],
+            consumed_item_view(own, own_active, own_item_consumed),
+            consumed_item_view(opp, opp_active, opp_item_consumed),
             false,
             false,
             own_ranks,

@@ -576,7 +576,7 @@ fn retarget_draw_index(xs : Array[Int], i : Int, j : Int) -> Unit {
 }
 
 ///|
-/// 生きている味方と場所を入れ替える。体に付く stall・ランク・引きつけ先も動かす。
+/// 生きている味方と場所を入れ替える。体に付く stall・ランク・引きつけ先・身代わりも動かす。
 /// 味方がひんしなら false。HP は squad 側なので `pos` の交換で付いてくる。
 fn swap_allies(state : DoubleFieldHp, slot : @doubles.DoubleSlot) -> Bool {
   let ally = ally_slot(slot)
@@ -601,6 +601,7 @@ fn swap_allies(state : DoubleFieldHp, slot : @doubles.DoubleSlot) -> Bool {
   swap_volatile_slots(state, i, j)
   swap_flash_slots(state, i, j)
   swap_bind_and_type(state, i, j)
+  dsub_swap_slots(state, i, j)
   true
 }
 

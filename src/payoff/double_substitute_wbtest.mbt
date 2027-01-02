@@ -362,3 +362,62 @@ test "ダブルみがわり: DP と MC は一撃の後の HP と身代わりが�
   }
   crit_override(None)
 }
+
+///|
+test "ダブルみがわり: サイドチェンジは身代わりを体と一緒に入れ替える（DP と MC）" {
+  let switch_mv = mk_move("サイドチェンジ", "エスパー", @model.Status, 0, priority=2)
+  let user = dt_mon("User", "ノーマル", 200, 40, 80, 40, 80, 120, switch_mv)
+  let ally = dt_mon("Ally", "ノーマル", 200, 40, 80, 40, 80, 30, dsw_sub_move())
+  let foe = dt_mon("Foe", "ノーマル", 200, 40, 80, 40, 80, 40, dsw_splash())
+  let my = dsw_my_side(user, ally)
+  let opp = dsw_opp_side(foe, foe)
+  let actor = { ..dsw_actor(true, 0, @doubles.MyLeft, 0, @doubles.MyLeft), target_code: 7 }
+  let start = fresh_field(my, opp)
+  start.my_hp[0] = 120
+  start.sub[0] = 30
+  start.sub[1] = 50
+  let state_dp = dsw_dp_final(copy_field(start), actor, my, opp)
+  let state_mc = copy_field(start)
+  resolve_actor_sampled(new_double_eval(), state_mc, actor, seeded_rng(1), my, opp)
+  for s in [state_dp, state_mc] {
+    assert_eq(s.pos[0], 1)
+    assert_eq(s.pos[1], 0)
+    assert_eq(hp_at(s, @doubles.MyRight), 120)
+    assert_eq(dsub_at(s, @doubles.MyRight), 30)
+    assert_eq(dsub_at(s, @doubles.MyLeft), 50)
+  }
+}
+
+///|
+test "ダブルみがわり: キラースピンは身代わりが全部吸った相手に毒を付けず、身代わりの無い相手には付ける（DP と MC）" {
+  crit_override(Some(false))
+  let killer = mk_move("キラースピン", "どく", @model.Physical, 30, accuracy=101)
+  let user = dt_mon("Kill", "ノーマル", 200, 140, 80, 40, 80, 120, killer)
+  let helper = dt_mon("Helper", "ノーマル", 200, 40, 80, 40, 80, 30, dsw_sub_move())
+  let foe = dt_mon("Foe", "ノーマル", 200, 40, 80, 40, 80, 40, dsw_splash())
+  let my = dsw_my_side(user, helper)
+  let opp = dsw_opp_side(foe, foe)
+  let max_foe = combatant_max_hp(foe)
+  let mc_actor = { ..dsw_actor(true, 0, @doubles.MyLeft, 0, @doubles.FoeLeft), target_code: 5 }
+  for sub_hp in [2000, 1] {
+    let start = fresh_field(my, opp)
+    start.sub[2] = sub_hp
+    add_hazard_layer(start, true, HAZARD_STEALTH)
+    let (_, state_dp) = resolve_opening_turn(
+      new_double_eval(), copy_field(start), my, opp,
+      [[5], [7], [7], [7]], [[7], [7], [7], [7]],
+      Some(@doubles.Use(0)), None, Some(@doubles.Use(0)), None,
+    )
+    let state_mc = copy_field(start)
+    resolve_actor_sampled(new_double_eval(), state_mc, mc_actor, seeded_rng(1), my, opp)
+    for s in [state_dp, state_mc] {
+      assert_true(s.sub[2] < sub_hp)
+      assert_eq(s.opp_hp[0], max_foe)
+      assert_false(status_at(s, @doubles.FoeLeft) is @model.Poison)
+      assert_true(s.opp_hp[1] < max_foe)
+      assert_true(status_at(s, @doubles.FoeRight) is @model.Poison)
+      assert_eq(hazard_at(s, true, HAZARD_STEALTH), 0)
+    }
+  }
+  crit_override(None)
+}

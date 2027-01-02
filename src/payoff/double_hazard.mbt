@@ -21,7 +21,7 @@
 ///
 /// 外す（available = 1）:
 /// こうそくスピン `_229`（target 0）は命中で味方の場の 4 つと自分のバインドを外し素早さ +1。
-/// キラースピン `_866`（target 5、相手全員）は命中した対象ごとにどくを試し、
+/// キラースピン `_866`（target 5、相手全員）は、身代わりが一撃を全部吸った対象を除き、命中した対象ごとにどくを試し、
 /// 味方の場と自分のバインドは 1 回外す。きりばらい `_432`（target 0）は当たった側の 4 つ。
 /// まもるでは止まる。命中で相手の回避を 1 段階下げる。壁は当たった側を割る。フィールドは外さない。
 /// おかたづけ `_882`（target 7）は両側と攻撃・素早さ +1。両側の身代わりも外す（`dsub_clear_all`）。
@@ -248,6 +248,7 @@ fn on_hazard_connect(
   mv : @model.Move,
   my : Array[Combatant],
   opp : Array[Combatant],
+  absorbed_whole : Bool,
 ) -> Unit {
   if state.hazard_live == 0 || !move_touches_hazards(mv.name) {
     return
@@ -292,7 +293,9 @@ fn on_hazard_connect(
       raise_own_stage(state, slot, atk.ability, 4, 1)
       settle_double_slot(state, slot_index(slot), before, my, opp)
     }
-    poison_from_killer_spin(state, target, mv, my, opp)
+    if !absorbed_whole {
+      poison_from_killer_spin(state, target, mv, my, opp)
+    }
   }
 }
 

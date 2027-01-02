@@ -970,7 +970,8 @@ fn rollout_land(
       state.pivot_hit = 1
     }
   }
-  on_hazard_connect(state, actor, target, mv, my, opp)
+  let absorbed_whole = dsub_absorbs_whole(state, target, before, sub_before)
+  on_hazard_connect(state, actor, target, mv, my, opp, absorbed_whole)
   let after = hp_at(state, target)
   let lost = if before > after { before - after } else { 0 }
   let absorbed = sub_before - dsub_at(state, target)

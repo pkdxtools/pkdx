@@ -137,3 +137,20 @@ fn dsub_or_inflict(
     inflict(s, target, dmg)
   }
 }
+
+///|
+fn dsub_swap_slots(s : DoubleFieldHp, i : Int, j : Int) -> Unit {
+  if s.sub_live != 0 {
+    exchange_ints(s.sub, i, j)
+  }
+}
+
+///|
+fn dsub_absorbs_whole(
+  s : DoubleFieldHp,
+  target : @doubles.DoubleSlot,
+  hp_before : Int,
+  sub_before : Int,
+) -> Bool {
+  sub_before > dsub_at(s, target) && hp_at(s, target) >= hp_before
+}

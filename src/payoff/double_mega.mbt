@@ -145,14 +145,7 @@ fn battle_mon(
       mon_with_type_lock(eff0, quint_at(state.type_lock, idx))
     }
   }
-  if state.herb_live == 0 || state.used_item == 0 || squad < 0 {
-    return eff
-  }
-  if item_used(state, is_me, squad) && holds_stat_herb(eff.item) {
-    { ..eff, item: "" }
-  } else {
-    eff
-  }
+  held_view(state, is_me, squad, eff)
 }
 
 ///|
@@ -183,8 +176,13 @@ fn pre_mega_speed(
   my : Array[Combatant],
   opp : Array[Combatant],
 ) -> Int {
+  let is_me = slot_is_mine(slot)
   let squad = at_or0(state.pos, slot_index(slot))
-  double_speed_now(state, slot, squad_mon(slot_is_mine(slot), squad, my, opp))
+  double_speed_now(
+    state,
+    slot,
+    held_view(state, is_me, squad, squad_mon(is_me, squad, my, opp)),
+  )
 }
 
 ///|

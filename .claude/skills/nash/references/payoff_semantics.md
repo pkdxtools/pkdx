@@ -1093,7 +1093,7 @@ champout の iteminfo: 「相手の能力が上がった時　自分も同じよ
 - 誰もしろいハーブもものまねハーブも持っていなければ、探索中のコピー判定はしない。
 - **未モデル**: なげつける、トリック等の持ち物移動、たんじゅん、味方の上昇のコピー。シングルとダブルの命中・回避ランクは上の命中・回避節。
 
-### はたきおとす (Knock Off, 持ち物) — シングル DP / MC
+### はたきおとす (Knock Off, 持ち物) — シングル / ダブル DP / MC
 
 **威力 (1.5 倍)**: 受け手が剥がせる持ち物を持つとき `base * 3 / 2`（65 → 97）。剥がせる = 持ち物があり、消費済みでなく、持ち主の種族に対応するメガストーンではない。石が指す種族の全国図鑑番号（`champions.db` の category 8 の 85 件を `knock_off.mbt` の `mega_stone_species` に写した表）と持ち主の `global_no` を比べる。`mega_form` の有無や mega 後の名前には依らない（Showdown の `onTakeItem` と同じく種族だけで決まる）。特性は見ない。ねんちゃくの受け手にも 1.5 倍は掛かる。みがわりに当たった場合も、命中で剥がせていれば 1.5 倍のダメージがみがわりの HP を削る。実装: `src/payoff/knock_off.mbt` の `knock_off_boosts` が `build_input_with_ranks` と `combatant_to_cache_key_input` の `def_item_removable` に入る。
 
@@ -1106,8 +1106,29 @@ champout の iteminfo: 「相手の能力が上がった時　自分も同じよ
 - ねんちゃくの威力: Showdown の威力判定は item 単体の TakeItem（`singleEvent`）で、ねんちゃくは剥がしの経路（`takeItem`）でだけ止まるという読みで、威力は 1.5 倍のまま。Bulbapedia の記述（みがわりとねんちゃくは「剥がさないが威力は上がる」）と一致する。ただし `knockoff` 本文で直接確認できていないので、本文を取れた時点で検証する。
 - 剥がしのタイミング: 命中時の木の実・タスキ・まもるの反応のあとに剥がす（仕様の指定どおり）。Showdown で木の実の発動が剥がしより後になる場合、pkdx と差が出る（剥がされた木の実は発動しない）。
 - 多段: はたきおとすは単発のみ。
-- 未対応: ダブル（ダブルの `used_item` を使うモデルには未接続。`double_turn` の入力で `def_item_removable` を false に固定しているので、ダブルの威力と剥がしは従来どおり）。どろぼう / トリック / すりかえ / なげつける（剥がした持ち物を移す・捨てる経路は未実装）。
+- 未対応: どろぼう / トリック / すりかえ / なげつける（剥がした持ち物を移す・捨てる経路は未実装）。
 - 1 対 1 の平均ダメージ（`monte_carlo` / `cli_nash` の `mean_damage_ratio`）は `build_input_with_ranks` を経由するので、持ち物があれば 1.5 倍を掛ける（剥がしの状態を持たない単発の見積もり）。
+
+#### ダブル DP / MC
+
+**威力 (1.5 倍)**: シングルと同じ `knock_off_boosts`。`double_hit_parts` が `def_item_removable` を `false` に固定していた行を外したので、ダブルの DP / MC でも剥がせる持ち物があれば 1.5 倍（`cached_hit` と `board_cached_hit` の両方が `double_hit_parts` を通る）。受け手は `battle_mon` の実効値を渡すので、剥がし済みの持ち物には 1.5 倍を掛けない。みがわりが一撃を全部吸うときも、剥がせる持ち物があれば 1.5 倍のダメージがみがわりの HP を削る。
+
+**剥がし**: 一撃の入口 `apply_hit`（DP の `land_and_continue` と MC の `rollout_land` が共有する）で、`double_land_damage` が次を満たすときだけ受け手の持ち主の `used_item` 印を立てる（`mark_item_used`、squad 単位）。
+- 一撃が本体に届く（`dsub_reaches_body`）。単発の一撃は割れたみがわりの超過を本体へ通さない（`substitute_absorb` の `left_hits = 0`）ので、みがわりが一撃を全部吸う・ちょうど割れて超過が無いときは剥がさない。多段の後段だけが本体に届く場合は届いたものとして剥がす（はたきおとすは単発なので現状は発生しない）。
+- 命中している。無効（`immune`、ワンダーガード等）は剥がさない。まもる（`GuardBlock`）は一撃が届かないので剥がさない。ふかしのこぶし / かんつうドリル の貫通（`GuardQuarter`、1/4 ダメージ）は届くので剥がす。
+- 使用者が生きている（`double_knock_off_remove` の `hp_at(origin) > 0`）。ダブルのモデルは一撃で使用者を倒す経路を持たないので、この確認は防御的。
+- `knock_off_removes` が真。受け手に剥がせる持ち物があり、持ち主の種族に対応するメガストーンでなく、ねんちゃくなら使用者が かたやぶり / ターボブレイズ / テラボルテージ。
+
+**剥がした持ち物の読み方**: 消費の印 `used_item` を、すべての読み手が通る `battle_mon` が `held_view` で空の持ち物として返す。対象はたべのこし（`apply_double_eot`）・こだわりスカーフの素早さ（`double_speed_now`、`pre_mega_speed`、`push_mover` の行動順）・しろいハーブ / ものまねハーブ / メンタルハーブ（`double_herb`、`try_infatuate`）・混乱実（`cure_double_confusion_berries`）・ふうせん（`is_grounded` の接地）・こだわりハチマキ等のダメージ補正（`build_input_with_ranks` が受け取る実効値）・バインドの持ち物（`bind_source_item`）・スクリーンの延長（`screen_duration`）・メガストーンの判定（`is_own_mega_stone`）。印は squad 単位なので、交代で出入りしても残る。`battle_mon` の `herb_live` の条件は外した（剥がしはハーブの無い入力でも起きるため）。
+
+**対象**: ダブルの対象コード 0（`ChooseFoe`）は敵だけを選べる（`choice_legal`）。はたきおとすの DB の対象コードは、この checkout（pokedex 未初期化）では確認できていないが、通常の単体攻撃と同じ 0 と想定する。その場合、味方を狙う行動は生成されない。`strike_plan` の `double_slots_hit` と `redirect_fainted`、追従・いかりのこな等の引きつけで実際に当たった slot だけを剥がす（`apply_hit` に渡る `target`）。
+
+**Showdown との差（ダブル）**:
+- Showdown の `knockoff` は `target: "normal"` で、隣接する味方も選べる。pkdx のダブルは対象コード 0 を敵だけに固定しているので、はたきおとすも味方を狙わない。味方の持ち物は剥がさない。
+- ダブルのモデルには きあいのタスキ・オボン / フィラのみ・接触反動・被弾反応の特性（ラフスキン系など）・いのちのたまの反動が無い（既存の未対応範囲）。使用者が一撃で倒れる経路が無いので、「使用者が倒れていれば剥がさない」は防御的な確認にとどまる。
+- 剥がしは一撃の直後（ダメージとみがわり処理の直後、ドレイン・二次効果・状態異常・能力変化より前）に行う。Showdown の `onAfterHit` との順序の一致は確認していない。受け手に命中で発動する道具がダブルのモデルに無いので、ダブルではこの順序の差は結果に出ない。
+- 多段なし（はたきおとすは単発）。
+- みがわりで剥がさない規則は、シングルと同じく Showdown の `test/sim/moves/knockoff.js` の記載に従う（本文は未取得）。
 
 ### ばけのかわ (Disguise, ミミッキュ専用) — DP
 

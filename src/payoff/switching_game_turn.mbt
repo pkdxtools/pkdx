@@ -509,6 +509,8 @@ priv struct TurnWorkspace {
   // SwitchingGameState のほろびカウント。ws round-trip で落とさない。0 は未付与。
   my_perish : Int
   opp_perish : Int
+  my_sub : Int
+  opp_sub : Int
   // ターン開始時の ねこだまし / であいがしら 初行動フラグ。行動の成否では途中更新しない。
   my_fresh : Bool?
   opp_fresh : Bool?
@@ -596,6 +598,8 @@ fn ws_from_state(state : SwitchingGameState) -> TurnWorkspace {
     opp_web: state.opp_web,
     my_perish: state.my_perish,
     opp_perish: state.opp_perish,
+    my_sub: state.my_sub,
+    opp_sub: state.opp_sub,
     my_fresh: state.my_fresh,
     opp_fresh: state.opp_fresh,
     my_moves_used: state.my_moves_used.copy(),
@@ -674,6 +678,8 @@ fn ws_to_state(ws : TurnWorkspace, bump_turn~ : Bool) -> SwitchingGameState {
     opp_web: ws.opp_web,
     my_perish: ws.my_perish,
     opp_perish: ws.opp_perish,
+    my_sub: ws.my_sub,
+    opp_sub: ws.opp_sub,
     my_fresh: ws.my_fresh,
     opp_fresh: ws.opp_fresh,
     my_moves_used: ws.my_moves_used.copy(),
@@ -772,6 +778,7 @@ fn status_move_fail_state(
     None => None
     Some((atk, def)) =>
       if status_move_fails_on_foe(atk, mv, def, state.weather, field=state.field) ||
+        substitute_blocks_status(state, attacker_is_me, atk.ability, mv) ||
         (
           is_parting_shot(mv.name) &&
           parting_shot_soundproof_blocks(atk.ability, def.ability)
@@ -893,6 +900,16 @@ fn resolve_attacker_leg(
       attacker_is_me,
       attacker_active,
       protect_team,
+      attacker_move,
+    )
+  }
+  if is_substitute_move(attacker_move.name) {
+    let sub_team = if attacker_is_me { my_team } else { opp_team }
+    return substitute_use_outcomes(
+      pre_damage_state,
+      attacker_is_me,
+      attacker_active,
+      sub_team,
       attacker_move,
     )
   }
@@ -1154,6 +1171,48 @@ fn resolve_attacker_leg(
     scale_protect_quarter(scaled)
   } else {
     scaled
+  }
+  let holder_sub = if attacker_is_me { ws.opp_sub } else { ws.my_sub }
+  let atk_ability = effective_combatant(atk_c, atk_is_mega).ability
+  if attacker_move.category != @model.Status &&
+    substitute_blocks_hit(holder_sub, atk_ability, attacker_move) {
+    let sub_leaves = substitute_hit_leaves(
+      hit_state,
+      outcomes,
+      attacker_is_me,
+      attacker_active,
+      defender_active,
+      attacker_move,
+      attacker_team,
+      defender_team_eff,
+      pre_dmg_defender_hp,
+      dmg_cache.extra_live,
+      pivot_bench,
+      my_team_base,
+      opp_team_base,
+    )
+    let after_protect_sub = if protect_quarter {
+      map_protect_contact(
+        sub_leaves,
+        attacker_is_me,
+        attacker_active,
+        attacker_team,
+        attacker_move,
+        def_guard,
+      )
+    } else {
+      sub_leaves
+    }
+    return hazard_after_hit_leaves(
+      after_protect_sub,
+      attacker_is_me,
+      attacker_active,
+      defender_active,
+      attacker_team,
+      defender_team_eff,
+      attacker_move,
+      atk_ability,
+    )
   }
   let leaves = apply_damage_variants_fanout(
     hit_state,
@@ -1461,6 +1520,8 @@ fn clone_state(
     opp_web: state.opp_web,
     my_perish: state.my_perish,
     opp_perish: state.opp_perish,
+    my_sub: state.my_sub,
+    opp_sub: state.opp_sub,
     my_fresh: state.my_fresh,
     opp_fresh: state.opp_fresh,
     my_moves_used: state.my_moves_used.copy(),
@@ -1582,7 +1643,11 @@ fn apply_intimidate_entry(
   target_slot : Int,
   target_megaed : Array[Bool],
   target_ranks : Array[Int],
+  target_sub? : Int = 0,
 ) -> Unit {
+  if target_sub > 0 {
+    return
+  }
   let entrant_mega = entrant_slot < entrant_megaed.length() &&
     entrant_megaed[entrant_slot]
   let target_mega = target_slot < target_megaed.length() &&
@@ -1804,9 +1869,11 @@ pub fn transition_with_cache(
           None => {
             apply_intimidate_entry(
               my_team, i, my_megaed_new, my_ranks_new, opp_team, j, opp_megaed_new, opp_ranks_new,
+              target_sub=state.opp_sub,
             )
             apply_intimidate_entry(
               opp_team, j, opp_megaed_new, opp_ranks_new, my_team, i, my_megaed_new, my_ranks_new,
+              target_sub=state.my_sub,
             )
           }
           Some(snaps) =>
@@ -1823,6 +1890,7 @@ pub fn transition_with_cache(
         if !my_dead {
           apply_intimidate_entry(
             my_team, i, my_megaed_new, my_ranks_new, opp_team, j, opp_megaed_new, opp_ranks_new,
+            target_sub=state.opp_sub,
           )
           apply_trace_after_switch(
             my_team_base, i, my_megaed_new, my_traced_new, my_ranks_new,
@@ -1832,6 +1900,7 @@ pub fn transition_with_cache(
         if !opp_dead {
           apply_intimidate_entry(
             opp_team, j, opp_megaed_new, opp_ranks_new, my_team, i, my_megaed_new, my_ranks_new,
+            target_sub=state.my_sub,
           )
           apply_trace_after_switch(
             opp_team_base, j, opp_megaed_new, opp_traced_new, opp_ranks_new,
@@ -1884,6 +1953,7 @@ pub fn transition_with_cache(
           state.opp_active,
           opp_megaed_new,
           opp_ranks_new,
+          target_sub=state.opp_sub,
         )
         apply_trace_after_switch(
           my_team_base, i, my_megaed_new, my_traced_new, my_ranks_new,
@@ -1944,6 +2014,7 @@ pub fn transition_with_cache(
           state.my_active,
           my_megaed_new,
           my_ranks_new,
+          target_sub=state.my_sub,
         )
         apply_trace_after_switch(
           opp_team_base, j, opp_megaed_new, opp_traced_new, opp_ranks_new,
@@ -2129,6 +2200,8 @@ pub fn transition_with_cache(
           opp_web: state.opp_web,
           my_perish: perish_after_switch(state.my_perish, my_action),
           opp_perish: perish_after_switch(state.opp_perish, opp_action),
+          my_sub: sub_after_switch(state.my_sub, my_action),
+          opp_sub: sub_after_switch(state.opp_sub, opp_action),
           my_fresh: state.my_fresh,
           opp_fresh: state.opp_fresh,
           my_moves_used: my_moves_used_new,
@@ -2221,6 +2294,8 @@ pub fn transition_with_cache(
     opp_web: state.opp_web,
     my_perish: perish_after_switch(state.my_perish, my_action),
     opp_perish: perish_after_switch(state.opp_perish, opp_action),
+    my_sub: sub_after_switch(state.my_sub, my_action),
+    opp_sub: sub_after_switch(state.opp_sub, opp_action),
     my_fresh: state.my_fresh,
     opp_fresh: state.opp_fresh,
     my_moves_used: my_moves_used_new,
@@ -2785,6 +2860,8 @@ fn pass_turn_state(
     opp_web: state.opp_web,
     my_perish: state.my_perish,
     opp_perish: state.opp_perish,
+    my_sub: state.my_sub,
+    opp_sub: state.opp_sub,
     my_fresh: state.my_fresh,
     opp_fresh: state.opp_fresh,
     my_moves_used: state.my_moves_used.copy(),
@@ -3101,6 +3178,8 @@ pub fn attempt_turn_with_cache(
         opp_web: state.opp_web,
         my_perish: state.my_perish,
         opp_perish: state.opp_perish,
+        my_sub: state.my_sub,
+        opp_sub: state.opp_sub,
         my_fresh: state.my_fresh,
         opp_fresh: state.opp_fresh,
         my_moves_used: state.my_moves_used,
@@ -3485,6 +3564,7 @@ fn partial_act_outcomes(
           state.opp_active,
           opp_megaed,
           opp_ranks,
+          target_sub=state.opp_sub,
         )
         apply_trace_after_switch(
           my_team_base, i, my_megaed, my_traced, my_ranks,
@@ -3529,6 +3609,7 @@ fn partial_act_outcomes(
           state.my_active,
           my_megaed,
           my_ranks,
+          target_sub=state.my_sub,
         )
         apply_trace_after_switch(
           opp_team_base, j, opp_megaed, opp_traced, opp_ranks,
@@ -3639,6 +3720,8 @@ fn partial_act_outcomes(
     opp_web: state.opp_web,
     my_perish: state.my_perish,
     opp_perish: state.opp_perish,
+    my_sub: state.my_sub,
+    opp_sub: state.opp_sub,
     my_fresh: state.my_fresh,
     opp_fresh: state.opp_fresh,
     my_moves_used,
@@ -4388,6 +4471,8 @@ pub fn switching_game_winrate_stats(
     opp_web: 0,
     my_perish: 0,
     opp_perish: 0,
+    my_sub: 0,
+    opp_sub: 0,
     // 省略時は None。バトル開始のリードで ねこだまし / であいがしら を撃たせるときは Some(true)。
     my_fresh: my_fresh,
     opp_fresh: opp_fresh,
@@ -4423,10 +4508,12 @@ pub fn switching_game_winrate_stats(
       apply_intimidate_entry(
         my_team, 0, state.my_megaed, state.my_ranks,
         opp_team, 0, state.opp_megaed, state.opp_ranks,
+        target_sub=state.opp_sub,
       )
       apply_intimidate_entry(
         opp_team, 0, state.opp_megaed, state.opp_ranks,
         my_team, 0, state.my_megaed, state.my_ranks,
+        target_sub=state.my_sub,
       )
     }
     Some(snaps) =>

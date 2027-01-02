@@ -247,6 +247,8 @@ fn apply_self_switch_after_hit(
   let mut opp_confusion = state.opp_confusion
   let mut my_perish = state.my_perish
   let mut opp_perish = state.opp_perish
+  let mut my_sub = state.my_sub
+  let mut opp_sub = state.opp_sub
   let mut my_stall = state.my_stall
   let mut opp_stall = state.opp_stall
   let mut my_protect = state.my_protect
@@ -278,6 +280,7 @@ fn apply_self_switch_after_hit(
       reset_rank_array(my_ranks)
     }
     my_active = bench
+    my_sub = sub_after_pivot(my_sub, baton)
     if !baton {
       my_confusion = 0
       my_perish = 0
@@ -303,7 +306,7 @@ fn apply_self_switch_after_hit(
       }
       apply_intimidate_entry(
         my_team, bench, state.my_megaed, my_ranks, opp_team, opp_active, state.opp_megaed,
-        opp_ranks,
+        opp_ranks, target_sub=opp_sub,
       )
       apply_trace_after_switch(
         my_team_base, bench, state.my_megaed, my_traced, my_ranks, opp_team_base,
@@ -334,6 +337,7 @@ fn apply_self_switch_after_hit(
       reset_rank_array(opp_ranks)
     }
     opp_active = bench
+    opp_sub = sub_after_pivot(opp_sub, baton)
     if !baton {
       opp_confusion = 0
       opp_perish = 0
@@ -359,7 +363,7 @@ fn apply_self_switch_after_hit(
       }
       apply_intimidate_entry(
         opp_team, bench, state.opp_megaed, opp_ranks, my_team, my_active, state.my_megaed,
-        my_ranks,
+        my_ranks, target_sub=my_sub,
       )
       apply_trace_after_switch(
         opp_team_base, bench, state.opp_megaed, opp_traced, opp_ranks, my_team_base,
@@ -403,6 +407,8 @@ fn apply_self_switch_after_hit(
     opp_bind,
     my_perish,
     opp_perish,
+    my_sub,
+    opp_sub,
     my_stall,
     opp_stall,
     my_protect,

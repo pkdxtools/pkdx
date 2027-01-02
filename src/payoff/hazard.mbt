@@ -381,6 +381,8 @@ fn with_hazards_swapped(state : SwitchingGameState) -> SwitchingGameState {
     opp_web: state.my_web,
     my_perish: state.my_perish,
     opp_perish: state.opp_perish,
+    my_sub: state.my_sub,
+    opp_sub: state.opp_sub,
   }
 }
 

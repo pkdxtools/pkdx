@@ -1095,11 +1095,11 @@ champout の iteminfo: 「相手の能力が上がった時　自分も同じよ
 
 ### はたきおとす (Knock Off, 持ち物) — シングル DP / MC
 
-**威力 (1.5 倍)**: 受け手が剥がせる持ち物を持つとき `base * 3 / 2`（65 → 97）。剥がせる = 持ち物があり、消費済みでなく、持ち主のメガストーン（`mega_form` が `Some`）ではない。特性は見ない。ねんちゃくの受け手にも 1.5 倍は掛かる。みがわりに当たった場合も、命中で剥がせていれば 1.5 倍のダメージがみがわりの HP を削る。実装: `src/payoff/knock_off.mbt` の `knock_off_boosts` が `build_input_with_ranks` と `combatant_to_cache_key_input` の `def_item_removable` に入る。
+**威力 (1.5 倍)**: 受け手が剥がせる持ち物を持つとき `base * 3 / 2`（65 → 97）。剥がせる = 持ち物があり、消費済みでなく、持ち主の種族に対応するメガストーンではない。石が指す種族の全国図鑑番号（`champions.db` の category 8 の 85 件を `knock_off.mbt` の `mega_stone_species` に写した表）と持ち主の `global_no` を比べる。`mega_form` の有無や mega 後の名前には依らない（Showdown の `onTakeItem` と同じく種族だけで決まる）。特性は見ない。ねんちゃくの受け手にも 1.5 倍は掛かる。みがわりに当たった場合も、命中で剥がせていれば 1.5 倍のダメージがみがわりの HP を削る。実装: `src/payoff/knock_off.mbt` の `knock_off_boosts` が `build_input_with_ranks` と `combatant_to_cache_key_input` の `def_item_removable` に入る。
 
 **剥がし**: 使用者が生きていて、命中した（みがわりに当たらず、まもる・外れ・無効では変化しない）ときに 1 回だけ、受け手の持ち物を消す。受け手が ねんちゃく なら剥がさない。使用者がかたやぶり / ターボブレイズ / テラボルテージなら ねんちゃく を無視して剥がす。受け手が倒れても剥がす（結果に影響しない）。DP は `resolve_attacker_leg` の命中後（ダメージ・木の実・タスキ・まもるの接触反応のあと、`knock_off_after_hit_leaves`）。MC は 6 か所の `team_perform_attack` 呼び出しの直後（`knock_off_mc_after_hit`。受け手の HP が減ったときだけ命中とみなす）。
 
-**剥がしの表現**: 既存の `my_item_consumed` / `opp_item_consumed`（持ち物の消費フラグ）を流用する。消費済みの持ち物は `live_roster` で空として読まれるので、たべのこし・こだわりスカーフ（素早さと技固定）・きあいのタスキ・半減木の実・オボン / フィラのみ等、持ち物を読む既存の経路はすべて持ち物なしとして動く。フラグは交代を跨いで残る。DP のメモキーは `SwitchingGameState` の `derive(Hash, Eq)` に含まれる。
+**剥がしの表現**: 既存の `my_item_consumed` / `opp_item_consumed`（持ち物の消費フラグ）を流用する。消費済みの持ち物は `live_roster` で空として読まれる（DP は turn 入口・`value`・`apply_choice_locks`・各リーグ・EOT、MC は個体参照に `consumed_item_view`、配列引数に `live_roster` を渡す）ので、たべのこし・こだわりスカーフ（素早さと技固定）・きあいのタスキ・半減木の実・オボン / フィラのみ等、持ち物を読む既存の経路はすべて持ち物なしとして動く。フラグは交代を跨いで残る。DP のメモキーは `SwitchingGameState` の `derive(Hash, Eq)` に含まれる。
 
 **Showdown との対応と近似**:
 - 根拠: Showdown の `test/sim/moves/knockoff.js`（みがわりで剥がさない、プレート / ドライブ / 正しいメガストーンは剥がさない、誤ったメガストーンは剥がす、使用者が倒れると剥がさない、ねんちゃく / かたやぶり）。`data/moves.ts` の `knockoff` 本文は取得できなかった（WebFetch の 100k 文字上限）。

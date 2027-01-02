@@ -99,3 +99,52 @@ test "knock off roster: 剥がした きれいなぬけがら は拘束中の交
   assert_true(flch_close(removed, bare_v))
   assert_true(!flch_close(kept, bare_v))
 }
+
+///|
+test "knock off roster: 剥がした持ち物は交代で出入りしても残る (DP)" {
+  let splash = flch_move("はねる", "ノーマル", @model.Status, 0, 100, 0)
+  let a = ko_cmb(flch_pokemon("a", "ノーマル", 200, 120), [splash], "", "たべのこし")
+  let b = ko_cmb(flch_pokemon("b", "ノーマル", 200, 60), [splash], "", "")
+  let foe = [ko_cmb(flch_pokemon("foe", "ノーマル", 200, 60), [splash], "", "")]
+  let st = {
+    ..h1_state_from_weather_field(
+      @model.Weather::None,
+      @model.Field::None,
+      [a, b],
+      foe,
+    ),
+    my_item_consumed: [true, false],
+  }
+  let out1 = attempt_turn_with_cache(
+    st,
+    Switch(1),
+    UseMove(0),
+    [a, b],
+    foe,
+    new_damage_cache(),
+  )
+  let mut switched_out = true
+  for item in out1 {
+    let (_, s) = item
+    if s.my_active != 1 || !s.my_item_consumed[0] {
+      switched_out = false
+    }
+  }
+  assert_true(switched_out)
+  let out2 = attempt_turn_with_cache(
+    out1[0].1,
+    Switch(0),
+    UseMove(0),
+    [a, b],
+    foe,
+    new_damage_cache(),
+  )
+  let mut switched_back = true
+  for item in out2 {
+    let (_, s) = item
+    if s.my_active != 0 || !s.my_item_consumed[0] {
+      switched_back = false
+    }
+  }
+  assert_true(switched_back)
+}

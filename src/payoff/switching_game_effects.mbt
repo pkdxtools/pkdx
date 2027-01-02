@@ -1614,6 +1614,8 @@ pub fn apply_eot(
   my_team : Array[Combatant],
   opp_team : Array[Combatant],
 ) -> SwitchingGameState {
+  let my_team = live_roster(my_team, state.my_item_consumed)
+  let opp_team = live_roster(opp_team, state.opp_item_consumed)
   // キーのみ / ラムのみ。こんらんしていないときは同じ state。
   let state = cure_confusion_berries(state, my_team, opp_team)
   let my_hps = state.my_hps.copy()

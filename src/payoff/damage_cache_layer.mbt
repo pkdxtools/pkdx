@@ -276,7 +276,7 @@ fn combatant_to_cache_key_input(
     def_rank_up_count: 0,
     atk_hp_num: 0,
     atk_hp_den: 0,
-    def_item_removable: false,
+    def_item_removable: knock_off_boosts(mv, dfn),
     multi_hit_mode: "",
     disguise_active: false,
     // Protean/Libero ロック中は attacker の type1 が override 済みなので engine の

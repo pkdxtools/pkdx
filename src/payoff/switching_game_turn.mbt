@@ -832,6 +832,8 @@ fn resolve_attacker_leg(
   my_team_base? : Array[Combatant] = [],
   opp_team_base? : Array[Combatant] = [],
 ) -> Array[(Double, SwitchingGameState)] {
+  let my_team = live_roster(my_team, ws.my_item_consumed)
+  let opp_team = live_roster(opp_team, ws.opp_item_consumed)
   let attacker_for_tt = if attacker_is_me {
     my_team[ws.my_active]
   } else {
@@ -1241,9 +1243,22 @@ fn resolve_attacker_leg(
   } else {
     leaves
   }
+  let def_eff_for_knock = effective_combatant(
+    defender_team_eff[defender_active],
+    def_is_mega,
+  )
+  let after_knock = knock_off_after_hit_leaves(
+    after_protect,
+    attacker_is_me,
+    attacker_active,
+    defender_active,
+    def_eff_for_knock,
+    effective_combatant(atk_c, atk_is_mega).ability,
+    attacker_move,
+  )
   // 設置でも除去でもない技は同じ配列を返す。
   hazard_after_hit_leaves(
-    after_protect,
+    after_knock,
     attacker_is_me,
     attacker_active,
     defender_active,

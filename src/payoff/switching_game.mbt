@@ -213,6 +213,8 @@ pub(all) struct SwitchingGameState {
   // 交代した側は 0。詳細は perish.mbt。ダメージ計算には使わない。
   my_perish : Int
   opp_perish : Int
+  my_sub : Int
+  opp_sub : Int
   // ねこだまし (WAZAINFO_SYN_252) の「登場後の最初の技」ゲート。
   // `None` は未指定 (select の既定)。失敗もひるみも掛けず、交代しても None のまま。
   // バトル開始のリードで撃たせるときは呼び出し側が Some(true) を渡す。
@@ -2580,8 +2582,8 @@ fn move_skips_accuracy(
   defender_mega_trigger : Bool,
 ) -> Bool {
   // waza.json の accuracy 101 は必中。101/100 は命中枝が 1.01 になるので、
-  // ほろびのうただけ 100 扱いにする。他の技の命中は変えない。
-  if is_perish_song(mv.name) {
+  // ほろびのうたとみがわりだけ 100 扱いにする。他の技の命中は変えない。
+  if is_perish_song(mv.name) || is_substitute_move(mv.name) {
     return true
   }
   match effective_hit_pair(

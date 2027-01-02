@@ -27,8 +27,8 @@
 ///   消す技で、設置は外さない。
 /// - きりばらい (`_432`): 相手側の 4 つ。壁の解除は #243 のまま。設置が
 ///   0 のときは壁だけの結果になる。シングルの回避 -1 は `accuracy.mbt`。
-/// - おかたづけ (`_882`): 両側の 4 つ。攻撃・素早さ +1 は stat_effects が
-///   無いときだけ。みがわりは未モデル。
+/// - おかたづけ (`_882`): 両側の 4 つと両側の身代わりを外す。攻撃・素早さ +1 は
+///   stat_effects が無いときだけ。
 /// - がんせきアックス (`_830`) / ひけん・ちえなみ (`_845`): 命中で相手側に
 ///   ステルスロック / まきびし。ちからずくは追加効果を消す。
 /// - コートチェンジ (`_756`): 設置が 1 つでもあるときだけ 4 種を入れ替える。
@@ -381,6 +381,8 @@ fn with_hazards_swapped(state : SwitchingGameState) -> SwitchingGameState {
     opp_web: state.my_web,
     my_perish: state.my_perish,
     opp_perish: state.opp_perish,
+    my_sub: state.my_sub,
+    opp_sub: state.opp_sub,
   }
 }
 
@@ -661,10 +663,14 @@ fn apply_removal_to_state(
   if mv.name == "おかたづけ" {
     let before_my = stage_snapshot(state.stat_herb_live, state.my_ranks)
     let before_opp = stage_snapshot(state.stat_herb_live, state.opp_ranks)
-    let cleared = with_side_hazards_cleared(
-      with_side_hazards_cleared(state, true),
-      false,
-    )
+    let cleared = {
+      ..with_side_hazards_cleared(
+        with_side_hazards_cleared(state, true),
+        false,
+      ),
+      my_sub: 0,
+      opp_sub: 0,
+    }
     let atk = if move_has_self_stat(mv, 0) {
       cleared
     } else {

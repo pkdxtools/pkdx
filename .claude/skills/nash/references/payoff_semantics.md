@@ -451,7 +451,7 @@ Showdown の `hasCrashDamage` + `onMoveFail` (`data/moves.ts`): **技が命中�
 - **MC の実装位置**: 外れ = `mc_resolve_attempt` の 3 番目 (`missed`) → 各 leg 直後の `mc_apply_crash`。免疫 = `team_perform_attack` の 4 番目 (`immune`) → leg 内の `mc_apply_crash`。`team_perform_attack` の戻り値は 4 要素。
 - **既知の差 (DP / MC 共通の既存差分)**: 先の leg で使用者が ひんし になった後、残りの leg の扱いが DP と MC で違う。MC は後の leg を target 生存でゲートする (`own_hps > 0 && opp_hps > 0`)。DP は actor の生存だけを見る (`resolve_moves` の `second_attacker_hps`)。崩れで先行の使用者が ひんし になるケースも、反動による ひんし と同じくこの差分に含まれる。parity テストは相手が行動しない (眠り / 交代) か、後行の使用者が崩れる構成に限っている。
 - **テスト**: `switching_game_crash_wbtest.mbt` (DP: 免疫 / 外れ / マジックガード / 両者外れ / 行動順 / 眠り / 同速の確率質量 など) と `team_monte_carlo_crash_parity_wbtest.mbt` (MC の leg 単位 + DP / MC parity の感度ガード)。
-- **未対応 (open)**: Mind Blown / Steel Beam (DB に無い)、みがわり、Substitute。まもるで防がれた崩れは `protect.mbt`。
+- **未対応 (open)**: Mind Blown / Steel Beam (DB に無い)。まもるで防がれた崩れは `protect.mbt`。
 
 ### タイプ / 特性で無効な技 (immune leg) — DP / MC
 
@@ -772,7 +772,23 @@ Showdown との差 (意図的):
 - マジックガード (`TOKUSEIINFO_SYN_098`): ダメージ 0、カウンタは減る、交代不可は残る。DP はメガ後の特性、MC は raw。
 - 状態: `my_bind` / `opp_bind`。残りの EOT 回数。控えには残さない。MC は付与が成立したときだけ `rng.int(limit=2)` を 1 回引く。
 - ダブル: `double_bind.mbt`。技リストにバインド技が無い入力は `bind_live = 0` で付与・終了・交代判定に入らない。付与元は squad（自分 1–4、相手 5–8）。場を離れるか HP 0 で解除。深さ 2 以降は枝を分けず 4 ターン。交代不可は `BenchTo` を落とし、すてゼリフ以外の命中後自己交代（とんぼがえり系・バトンタッチ）は交代を外す。ゴースト / きれいなぬけがら / にげあしはシングルと同じ。
-- 対象外: こうそくスピン / キラースピン、みがわり、かげふみ、にげられない状態そのもの、水中状態。まもるはバインドを解除しない。バインドもまもるの行動を止めない (`protect.mbt`)。ダメージと交代不可は従来どおり。
+- 対象外: こうそくスピン / キラースピン、かげふみ、にげられない状態そのもの、水中状態。みがわり越しではバインドを付与しない (`substitute.mbt`)。まもるはバインドを解除しない。バインドもまもるの行動を止めない (`protect.mbt`)。ダメージと交代不可は従来どおり。
+
+### みがわり (Substitute) — DP / MC
+
+実装: `substitute.mbt` (純関数とDP/MCの葉の組み立て)、DP は `switching_game_turn.mbt` の `resolve_attacker_leg` / `status_move_fail_state`、MC は `team_monte_carlo.mbt` の `team_perform_attack`。状態は `my_sub` / `opp_sub` (残 HP。0 は無し)。
+
+- **使用**: 自分対象の変化技 (`waza.json` id 164)。失敗は既に身代わりが有る / 現在 HP ≤ 最大 HP の 1/4 / 最大 HP 1 (ヌケニン)。失敗時は HP を払わず、Protean の使用記録だけ残す。成功時は floor(最大 HP / 4) を払い、同じ残 HP の身代わりを出す。命中 101 は必中扱い (`move_skips_accuracy`。101/100 の枝を作らない)。
+- **被弾 (ダメージ技)**: 身代わりが有り、使用者がすりぬけでなく、技が音技でないとき、相手の攻撃は残 HP を先に削る。相手 HP は減らさない。割れた段の超過は捨てる。多段は段ごとに削り、割れた後の段は使用者 HP へ行く (DP は `mean_damage` を hits で均等割り、MC は 1 ロールの総量を同じ割り方で吸収)。
+- **吸収時の効果**: 使用者の反動・ドレイン (与えた量 = 吸収量で計算)・自己能力変化・自爆・リチャージは通す。相手への追加効果・状態異常・能力変化・ひるみ・接触特性・持ち物と特性の被弾反応・ばけのかわの剥がれは起きない。強制交代 (ドラゴンテール系) は起きず、自己交代 (とんぼがえり系) は起きる。
+- **被弾 (変化技)**: 相手対象の変化技 (`status_effect` を持つ、相手対象の能力変化、メロメロ、やどりぎのタネ) は身代わり越しに不発。`status_move_targets_foe` が対象判定。まもる・壁・設置・天候・フィールド・みがわり自身・使用者対象の能力変化は止めない。
+- **登場時いかく**: 相手に身代わりが有るとき、いかくは相手の能力を下げず、ばんけん / ミラーアーマー / まけんき / かちき の反応も起きない (`apply_intimidate_on_entry` の `target_sub`)。
+- **バイパス**: 音技 (`waza.json` の classification 2、33 件。`is_sound_move`) と すりぬけ (使用者) は身代わりを無視する。すりぬけ の判定は `@damage.is_wall_bypass_ability`。
+- **おかたづけ（シングル）**: 両側の身代わりを外す（Showdown の `removeVolatile('substitute')`）。DP は `hazard.mbt`、MC は `team_perform_attack` の状態技の分岐。
+- **交代**: 交代で出ていく側の身代わりは消える。バトンタッチ (`pivot_hit_leaves` / `apply_self_switch_after_hit` / MC `tm_action_is_baton`) の交代だけ残す。
+- **Showdown 準拠の確認点**: 設置・天候・フィールド・毎ターンの状態異常ダメージは身代わりを迂回する (止めない)。
+- **近似・未対応**: 多段の段割りは DP で `mean_damage / hits` の均等割り (段ごとの分布は見ない)。MC は 1 ロールの総量を段割り。ダブルは未モデル (`double_turn.mbt` / `double_rollout.mbt`)。ダブルのおかたづけによる身代わり除去は未モデル。MC の強制交代 (`forced_switch.mbt`) で入る側の登場いかくは相手の身代わりを見ない。身代わりのHP消費で きのみ (オボン等) は発動しない (未モデル)。
+- **テスト**: `substitute_wbtest.mbt` (費用・失敗・吸収・割れ・ブロック・音技・すりぬけ・交代・割り算の純関数)、`substitute_sentinel_wbtest.mbt` (基底 ba6a085 で落ちる)、`team_monte_carlo_substitute_parity_wbtest.mbt` (DP / MC の値一致 3 件)。
 
 ### こだわりスカーフ (Choice Scarf) — DP / MC
 
@@ -866,7 +882,6 @@ Showdown との差 (意図的):
 ### MVP 非対応 (将来拡張で検討)
 
 - 確率副次効果 (アイアンテール 10% B-1 等) ― `stat_effects` は常に 100% 発動前提
-- みがわり越しの opp-target stat drop 無効化
 - 特性免疫 (ぼうじん 等)。技由来の能力ダウンを防ぐ特性は上記「相手ダウンの防御特性」で対応
 - どくどくのトゲ等の相手操作系。とんぼがえり / ボルトチェンジ / クイックターン / すてゼリフ / バトンタッチの命中後交代と、ドラゴンテール / ともえなげ / ふきとばし / ほえるの強制交代はシングル・ダブルの DP と MC に入っている（上の Action space）。しっぽきり・さむいギャグ・レッドカードは未対応
 
@@ -1048,7 +1063,7 @@ team-level MC (`team_monte_carlo.mbt`) も同一セマンティクスを実装�
 - **対象の相手ダウン技**: `pkdx_patch/005_move_meta_posthit` 収録の `target = 1` 技 (あまえる / いやなおと / こわいかお / しっぽをふる / にらみつける / なきごえ / くすぐる / なみだめ)。表に無い技と、確率付きの追加効果による相手ダウンは未対応。
 - **交代**: 所持者が交代で退場するとランクは 0 に戻る (switch-out リセット)。
 - **MC**: 同じ `apply_intimidate_on_entry` / `apply_stat_effects` を呼ぶため、parity は構造的に一致する。
-- **未モデル**: みがわり・しろいきり等による阻止 (payoff 層に身代わり / 場の効果による阻止は無い)。
+- **未モデル**: しろいきり等による阻止 (場の効果による阻止は無い)。みがわり越しの阻止は「みがわり」節。
 
 ### しろいハーブ (White Herb, 持ち物) — DP / MC
 

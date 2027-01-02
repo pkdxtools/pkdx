@@ -1458,11 +1458,23 @@ fn team_perform_attack(
   extra_live? : Int = 0,
   atk_crit_boost? : Int = 0,
   def_poisoned? : Bool = false,
+  atk_hp_io? : Array[Int] = [],
+  atk_slot? : Int = 0,
+  atk_sub_io? : Array[Int] = [],
+  def_sub_io? : Array[Int] = [],
 ) -> (Int, Int, Bool, Bool) {
   // まもる自体。バッファを渡したときだけ stall を進める。渡さない既存呼び出しは従来の return。
   if protect_io.length() >= 2 && is_protect_move(mv.name) {
     mc_commit_protect(mv.name, protect_io, rng)
     return (defender_hp, 0, false, false)
+  }
+  if atk_sub_io.length() == 1 && is_substitute_move(mv.name) {
+    mc_substitute_use(atk_hp_io, atk_slot, combatant_max_hp(attacker), atk_sub_io)
+    return (defender_hp, 0, false, false)
+  }
+  if def_sub_io.length() == 1 &&
+    substitute_blocks_status_hit(def_sub_io[0], attacker.ability, mv) {
+    return (defender_hp, 0, false, true)
   }
   // 壁を張る技。長さ 6 のバッファを渡したときだけ。まもるで防がれたときは張らない。
   // オーロラベールはゆき以外では張らない。
@@ -1520,6 +1532,14 @@ fn team_perform_attack(
       } else if mv.name == "おかたづけ" {
         mc_clear_side(hazard_io, true)
         mc_clear_side(hazard_io, false)
+      }
+    }
+    if mv.name == "おかたづけ" {
+      if def_sub_io.length() == 1 {
+        def_sub_io[0] = 0
+      }
+      if atk_sub_io.length() == 1 {
+        atk_sub_io[0] = 0
       }
     }
     return (defender_hp, 0, false, false)
@@ -1730,6 +1750,21 @@ fn team_perform_attack(
   // intact 分岐と同じ 1 回 (`idx`) なので、非 disguise チームの決定性は bit-exact。
   // overkill 分が dmg_for_effects で過大計上されないよう、HP を 0 床にした差分
   // (= actual dealt = min(dmg, defender_hp)) を dmg_for_effects として返す。
+  if def_sub_io.length() == 1 &&
+    substitute_blocks_hit(def_sub_io[0], attacker.ability, mv) {
+    let hits = match most_likely_variant(r) {
+      Some(v) => if v.hits.is_empty() { 1 } else { v.hits.length() }
+      None => 1
+    }
+    let (sub_after, absorbed, leftover, _) = substitute_absorb(
+      def_sub_io[0],
+      burn_halve(raw),
+      hits,
+    )
+    def_sub_io[0] = sub_after
+    let new_hp = if defender_hp - leftover < 0 { 0 } else { defender_hp - leftover }
+    return (new_hp, absorbed, false, false)
+  }
   let dmg0 = burn_halve(raw)
   let dmg = if protect_quarter {
     @damage.round5(dmg0, 1024)
@@ -2439,6 +2474,7 @@ fn mc_commit_self_switch(
   foe_megaed : Array[Bool],
   foe_traced : Array[String],
   baton? : Bool = false,
+  foe_sub? : Int = 0,
 ) -> McPivotCarry {
   let keep = McPivotCarry::{
     active, confusion, attract, bind, perish, foe_attract, foe_bind,
@@ -2495,6 +2531,7 @@ fn mc_commit_self_switch(
       ranks,
       target_type1=foe_team[foe_active].pokemon.type1,
       target_type2=foe_team[foe_active].pokemon.type2,
+      target_sub=foe_sub,
     )
     apply_trace_after_switch(
       base, bench, megaed, traced, ranks,
@@ -2647,6 +2684,8 @@ pub fn team_rollout(
   // ほろびのうたは場のアクティブだけ。交代した側だけ 0。相手側は残る。
   let mut own_perish = 0
   let mut opp_perish = 0
+  let own_sub_arr : Array[Int] = [0]
+  let opp_sub_arr : Array[Int] = [0]
   // ねこだまし。None は未追跡 (select の既定)。Some は交代で true、技の行動で false。
   let mut own_fresh : Bool? = my_fresh
   let mut opp_fresh : Bool? = opp_fresh
@@ -2679,6 +2718,7 @@ pub fn team_rollout(
         own_ranks,
         target_type1=opp[opp_active].pokemon.type1,
         target_type2=opp[opp_active].pokemon.type2,
+        target_sub=opp_sub_arr[0],
       )
       apply_intimidate_on_entry(
         opp[opp_active].ability,
@@ -2687,6 +2727,7 @@ pub fn team_rollout(
         opp_ranks,
         target_type1=own[own_active].pokemon.type1,
         target_type2=own[own_active].pokemon.type2,
+        target_sub=own_sub_arr[0],
       )
     }
     Some(snaps) => {
@@ -2914,6 +2955,8 @@ pub fn team_rollout(
         let mut opp_missed = false
         let mut own_connected = false
         let mut opp_connected = false
+        let mut own_sub_hit = false
+        let mut opp_sub_hit = false
         // 強制交代で場を離れた側は、まだ出していない技を出さない。
         let mut own_phazed = false
         let mut opp_phazed = false
@@ -3208,6 +3251,7 @@ pub fn team_rollout(
             own_bind = 0
             opp_bind = 0
             own_perish = 0
+            own_sub_arr[0] = 0
             own_prot[0] = 0
             own_prot[1] = 0
             own_two_buf[0] = -1
@@ -3242,6 +3286,7 @@ pub fn team_rollout(
             own_bind = 0
             opp_bind = 0
             opp_perish = 0
+            opp_sub_arr[0] = 0
             opp_prot[0] = 0
             opp_prot[1] = 0
             opp_two_buf[0] = -1
@@ -3291,6 +3336,7 @@ pub fn team_rollout(
                   own_ranks,
                   target_type1=opp[opp_active].pokemon.type1,
                   target_type2=opp[opp_active].pokemon.type2,
+                  target_sub=opp_sub_arr[0],
                 )
                 apply_intimidate_on_entry(
                   opp[opp_active].ability,
@@ -3299,6 +3345,7 @@ pub fn team_rollout(
                   opp_ranks,
                   target_type1=own[own_active].pokemon.type1,
                   target_type2=own[own_active].pokemon.type2,
+                  target_sub=own_sub_arr[0],
                 )
               }
               Some(snaps) => {
@@ -3319,6 +3366,7 @@ pub fn team_rollout(
                 own_ranks,
                 target_type1=opp[opp_active].pokemon.type1,
                 target_type2=opp[opp_active].pokemon.type2,
+                target_sub=opp_sub_arr[0],
               )
               apply_trace_after_switch(
                 own_base, own_active, own_megaed, own_traced, own_ranks,
@@ -3333,6 +3381,7 @@ pub fn team_rollout(
                 opp_ranks,
                 target_type1=own[own_active].pokemon.type1,
                 target_type2=own[own_active].pokemon.type2,
+                target_sub=own_sub_arr[0],
               )
               apply_trace_after_switch(
                 opp_base, opp_active, opp_megaed, opp_traced, opp_ranks,
@@ -3349,6 +3398,7 @@ pub fn team_rollout(
               own_ranks,
               target_type1=opp[opp_active].pokemon.type1,
               target_type2=opp[opp_active].pokemon.type2,
+              target_sub=opp_sub_arr[0],
             )
             apply_trace_after_switch(
               own_base, own_active, own_megaed, own_traced, own_ranks,
@@ -3363,6 +3413,7 @@ pub fn team_rollout(
               opp_ranks,
               target_type1=own[own_active].pokemon.type1,
               target_type2=own[own_active].pokemon.type2,
+              target_sub=own_sub_arr[0],
             )
             apply_trace_after_switch(
               opp_base, opp_active, opp_megaed, opp_traced, opp_ranks,
@@ -3540,6 +3591,7 @@ pub fn team_rollout(
                 opp_disguise_busted,
                 attacker_ability=own[own_active].ability,
               )
+              let res_sub_blocks = opp_sub_arr[0] > 0 && substitute_blocks_hit(opp_sub_arr[0], own[own_active].ability, mv_own)
               let (res_hp, res_eff, res_bust, res_immune) = team_perform_attack(
                 consumed_item_view(own, own_active, own_item_consumed),
                 consumed_item_view(opp, opp_active, opp_item_consumed),
@@ -3573,8 +3625,13 @@ pub fn team_rollout(
                 attacker_hp=own_hps[own_active],
                 hp_live~,
                 extra_live~,
+                atk_hp_io=own_hps,
+                atk_slot=own_active,
+                atk_sub_io=own_sub_arr,
+                def_sub_io=opp_sub_arr,
               )
               opp_hps[opp_active] = res_hp
+              own_sub_hit = res_sub_blocks
               own_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
                   mv_own, opp_ranks, opp, opp_active, opp_megaed, own, own_active,
@@ -3730,7 +3787,11 @@ pub fn team_rollout(
               own_two_buf, opp_attract, opp_bind, hazard_buf, true, weather_state[0],
               opp, opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed, opp_traced,
               baton=tm_action_is_baton(ao, own, own_active),
+              foe_sub=opp_sub_arr[0],
             )
+            if own_piv.active != own_active {
+              own_sub_arr[0] = sub_after_pivot(own_sub_arr[0], tm_action_is_baton(ao, own, own_active))
+            }
             own_active = own_piv.active
             own_confusion = own_piv.confusion
             own_attract = own_piv.attract
@@ -3749,7 +3810,7 @@ pub fn team_rollout(
             let before_own_fs = stage_snapshot(herb_live, own_ranks)
             let before_opp_fs = stage_snapshot(herb_live, opp_ranks)
             let opp_fs = mc_try_forced_switch(
-              own_connected, mv_own, opp_prot[1], own[own_active].ability, rng,
+              own_connected && !own_sub_hit, mv_own, opp_prot[1], own[own_active].ability, rng,
               weather_state[0], opp_active, opp, opp_hps, opp_status, opp_ranks,
               opp_leech_seeded, opp_protean_locked, opp_traced, opp_flash_fire,
               opp_crit_boost, opp_confusion, opp_attract, opp_bind, opp_perish,
@@ -3757,6 +3818,9 @@ pub fn team_rollout(
               own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed,
               own_traced,
             )
+            if opp_fs.active != opp_active {
+              opp_sub_arr[0] = 0
+            }
             opp_active = opp_fs.active
             opp_confusion = opp_fs.confusion
             opp_attract = opp_fs.attract
@@ -3882,6 +3946,7 @@ pub fn team_rollout(
                 own_disguise_busted,
                 attacker_ability=opp[opp_active].ability,
               )
+              let res_sub_blocks = own_sub_arr[0] > 0 && substitute_blocks_hit(own_sub_arr[0], opp[opp_active].ability, mv_opp)
               let (res_hp, res_eff, res_bust, res_immune) = team_perform_attack(
                 consumed_item_view(opp, opp_active, opp_item_consumed),
                 consumed_item_view(own, own_active, own_item_consumed),
@@ -3915,8 +3980,13 @@ pub fn team_rollout(
                 attacker_hp=opp_hps[opp_active],
                 hp_live~,
                 extra_live~,
+                atk_hp_io=opp_hps,
+                atk_slot=opp_active,
+                atk_sub_io=opp_sub_arr,
+                def_sub_io=own_sub_arr,
               )
               own_hps[own_active] = res_hp
+              opp_sub_hit = res_sub_blocks
               opp_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
                   mv_opp, own_ranks, own, own_active, own_megaed, opp, opp_active,
@@ -4043,7 +4113,7 @@ pub fn team_rollout(
             let before_own_fs3 = stage_snapshot(herb_live, own_ranks)
             let before_opp_fs3 = stage_snapshot(herb_live, opp_ranks)
             let own_fs2 = mc_try_forced_switch(
-              opp_connected, mv_opp, own_prot[1], opp[opp_active].ability, rng,
+              opp_connected && !opp_sub_hit, mv_opp, own_prot[1], opp[opp_active].ability, rng,
               weather_state[0], own_active, own, own_hps, own_status, own_ranks,
               own_leech_seeded, own_protean_locked, own_traced, own_flash_fire,
               own_crit_boost, own_confusion, own_attract, own_bind, own_perish,
@@ -4051,6 +4121,9 @@ pub fn team_rollout(
               opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed,
               opp_traced,
             )
+            if own_fs2.active != own_active {
+              own_sub_arr[0] = 0
+            }
             own_active = own_fs2.active
             own_confusion = own_fs2.confusion
             own_attract = own_fs2.attract
@@ -4160,6 +4233,7 @@ pub fn team_rollout(
                 own_disguise_busted,
                 attacker_ability=opp[opp_active].ability,
               )
+              let res_sub_blocks = own_sub_arr[0] > 0 && substitute_blocks_hit(own_sub_arr[0], opp[opp_active].ability, mv_opp)
               let (res_hp, res_eff, res_bust, res_immune) = team_perform_attack(
                 consumed_item_view(opp, opp_active, opp_item_consumed),
                 consumed_item_view(own, own_active, own_item_consumed),
@@ -4193,8 +4267,13 @@ pub fn team_rollout(
                 attacker_hp=opp_hps[opp_active],
                 hp_live~,
                 extra_live~,
+                atk_hp_io=opp_hps,
+                atk_slot=opp_active,
+                atk_sub_io=opp_sub_arr,
+                def_sub_io=own_sub_arr,
               )
               own_hps[own_active] = res_hp
+              opp_sub_hit = res_sub_blocks
               opp_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
                   mv_opp, own_ranks, own, own_active, own_megaed, opp, opp_active,
@@ -4350,7 +4429,11 @@ pub fn team_rollout(
               opp_two_buf, own_attract, own_bind, hazard_buf, false, weather_state[0],
               own, own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed, own_traced,
               baton=tm_action_is_baton(ap, opp, opp_active),
+              foe_sub=own_sub_arr[0],
             )
+            if opp_piv.active != opp_active {
+              opp_sub_arr[0] = sub_after_pivot(opp_sub_arr[0], tm_action_is_baton(ap, opp, opp_active))
+            }
             opp_active = opp_piv.active
             opp_confusion = opp_piv.confusion
             opp_attract = opp_piv.attract
@@ -4369,7 +4452,7 @@ pub fn team_rollout(
             let before_own_fs2 = stage_snapshot(herb_live, own_ranks)
             let before_opp_fs2 = stage_snapshot(herb_live, opp_ranks)
             let own_fs = mc_try_forced_switch(
-              opp_connected, mv_opp, own_prot[1], opp[opp_active].ability, rng,
+              opp_connected && !opp_sub_hit, mv_opp, own_prot[1], opp[opp_active].ability, rng,
               weather_state[0], own_active, own, own_hps, own_status, own_ranks,
               own_leech_seeded, own_protean_locked, own_traced, own_flash_fire,
               own_crit_boost, own_confusion, own_attract, own_bind, own_perish,
@@ -4377,6 +4460,9 @@ pub fn team_rollout(
               opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed,
               opp_traced,
             )
+            if own_fs.active != own_active {
+              own_sub_arr[0] = 0
+            }
             own_active = own_fs.active
             own_confusion = own_fs.confusion
             own_attract = own_fs.attract
@@ -4500,6 +4586,7 @@ pub fn team_rollout(
                 opp_disguise_busted,
                 attacker_ability=own[own_active].ability,
               )
+              let res_sub_blocks = opp_sub_arr[0] > 0 && substitute_blocks_hit(opp_sub_arr[0], own[own_active].ability, mv_own)
               let (res_hp, res_eff, res_bust, res_immune) = team_perform_attack(
                 consumed_item_view(own, own_active, own_item_consumed),
                 consumed_item_view(opp, opp_active, opp_item_consumed),
@@ -4533,8 +4620,13 @@ pub fn team_rollout(
                 attacker_hp=own_hps[own_active],
                 hp_live~,
                 extra_live~,
+                atk_hp_io=own_hps,
+                atk_slot=own_active,
+                atk_sub_io=own_sub_arr,
+                def_sub_io=opp_sub_arr,
               )
               opp_hps[opp_active] = res_hp
+              own_sub_hit = res_sub_blocks
               own_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
                   mv_own, opp_ranks, opp, opp_active, opp_megaed, own, own_active,
@@ -4661,7 +4753,7 @@ pub fn team_rollout(
             let before_own_fs4 = stage_snapshot(herb_live, own_ranks)
             let before_opp_fs4 = stage_snapshot(herb_live, opp_ranks)
             let opp_fs2 = mc_try_forced_switch(
-              own_connected, mv_own, opp_prot[1], own[own_active].ability, rng,
+              own_connected && !own_sub_hit, mv_own, opp_prot[1], own[own_active].ability, rng,
               weather_state[0], opp_active, opp, opp_hps, opp_status, opp_ranks,
               opp_leech_seeded, opp_protean_locked, opp_traced, opp_flash_fire,
               opp_crit_boost, opp_confusion, opp_attract, opp_bind, opp_perish,
@@ -4669,6 +4761,9 @@ pub fn team_rollout(
               own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed,
               own_traced,
             )
+            if opp_fs2.active != opp_active {
+              opp_sub_arr[0] = 0
+            }
             opp_active = opp_fs2.active
             opp_confusion = opp_fs2.confusion
             opp_attract = opp_fs2.attract
@@ -4740,6 +4835,7 @@ pub fn team_rollout(
               opp_disguise_busted,
               attacker_ability=own[own_active].ability,
             )
+            let res_sub_blocks = opp_sub_arr[0] > 0 && substitute_blocks_hit(opp_sub_arr[0], own[own_active].ability, mv_own)
             let (res_hp, res_eff, res_bust, res_immune) = team_perform_attack(
               consumed_item_view(own, own_active, own_item_consumed),
               consumed_item_view(opp, opp_active, opp_item_consumed),
@@ -4773,8 +4869,13 @@ pub fn team_rollout(
               attacker_hp=own_hps[own_active],
               hp_live~,
               extra_live~,
+              atk_hp_io=own_hps,
+              atk_slot=own_active,
+              atk_sub_io=own_sub_arr,
+              def_sub_io=opp_sub_arr,
             )
             opp_hps[opp_active] = res_hp
+            own_sub_hit = res_sub_blocks
             own_connected = !res_immune &&
               mc_parting_shot_keeps_switch(
                 mv_own, opp_ranks, opp, opp_active, opp_megaed, own, own_active,
@@ -4901,7 +5002,7 @@ pub fn team_rollout(
           let before_own_fs5 = stage_snapshot(herb_live, own_ranks)
           let before_opp_fs5 = stage_snapshot(herb_live, opp_ranks)
           let opp_fs3 = mc_try_forced_switch(
-            own_connected, mv_own, opp_prot[1], own[own_active].ability, rng,
+            own_connected && !own_sub_hit, mv_own, opp_prot[1], own[own_active].ability, rng,
             weather_state[0], opp_active, opp, opp_hps, opp_status, opp_ranks,
             opp_leech_seeded, opp_protean_locked, opp_traced, opp_flash_fire,
             opp_crit_boost, opp_confusion, opp_attract, opp_bind, opp_perish,
@@ -4909,6 +5010,9 @@ pub fn team_rollout(
             own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed,
             own_traced,
           )
+          if opp_fs3.active != opp_active {
+            opp_sub_arr[0] = 0
+          }
           opp_active = opp_fs3.active
           opp_confusion = opp_fs3.confusion
           opp_attract = opp_fs3.attract
@@ -4979,6 +5083,7 @@ pub fn team_rollout(
               own_disguise_busted,
               attacker_ability=opp[opp_active].ability,
             )
+            let res_sub_blocks = own_sub_arr[0] > 0 && substitute_blocks_hit(own_sub_arr[0], opp[opp_active].ability, mv_opp)
             let (res_hp, res_eff, res_bust, res_immune) = team_perform_attack(
               consumed_item_view(opp, opp_active, opp_item_consumed),
               consumed_item_view(own, own_active, own_item_consumed),
@@ -5012,8 +5117,13 @@ pub fn team_rollout(
               attacker_hp=opp_hps[opp_active],
               hp_live~,
               extra_live~,
+              atk_hp_io=opp_hps,
+              atk_slot=opp_active,
+              atk_sub_io=opp_sub_arr,
+              def_sub_io=own_sub_arr,
             )
             own_hps[own_active] = res_hp
+            opp_sub_hit = res_sub_blocks
             opp_connected = !res_immune &&
               mc_parting_shot_keeps_switch(
                 mv_opp, own_ranks, own, own_active, own_megaed, opp, opp_active,
@@ -5140,7 +5250,7 @@ pub fn team_rollout(
           let before_own_fs6 = stage_snapshot(herb_live, own_ranks)
           let before_opp_fs6 = stage_snapshot(herb_live, opp_ranks)
           let own_fs3 = mc_try_forced_switch(
-            opp_connected, mv_opp, own_prot[1], opp[opp_active].ability, rng,
+            opp_connected && !opp_sub_hit, mv_opp, own_prot[1], opp[opp_active].ability, rng,
             weather_state[0], own_active, own, own_hps, own_status, own_ranks,
             own_leech_seeded, own_protean_locked, own_traced, own_flash_fire,
             own_crit_boost, own_confusion, own_attract, own_bind, own_perish,
@@ -5148,6 +5258,9 @@ pub fn team_rollout(
             opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed,
             opp_traced,
           )
+          if own_fs3.active != own_active {
+            own_sub_arr[0] = 0
+          }
           own_active = own_fs3.active
           own_confusion = own_fs3.confusion
           own_attract = own_fs3.attract
@@ -5245,6 +5358,7 @@ pub fn team_rollout(
           own_two_buf, opp_attract, opp_bind, hazard_buf, true, weather_state[0],
           opp, opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed, opp_traced,
           baton=tm_action_is_baton(ao, own, own_active),
+          foe_sub=opp_sub_arr[0],
         )
         own_active = own_eot.active
         own_confusion = own_eot.confusion
@@ -5260,6 +5374,7 @@ pub fn team_rollout(
           opp_two_buf, own_attract, own_bind, hazard_buf, false, weather_state[0],
           own, own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed, own_traced,
           baton=tm_action_is_baton(ap, opp, opp_active),
+          foe_sub=own_sub_arr[0],
         )
         opp_active = opp_eot.active
         opp_confusion = opp_eot.confusion

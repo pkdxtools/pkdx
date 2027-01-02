@@ -3631,6 +3631,7 @@ pub fn team_rollout(
                 def_sub_io=opp_sub_arr,
               )
               opp_hps[opp_active] = res_hp
+              knock_off_mc_after_hit(mv_own, before, res_hp, own_hps[own_active], own[own_active].ability, opp[opp_active], opp_item_consumed, opp_active)
               own_sub_hit = res_sub_blocks
               own_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -3986,6 +3987,7 @@ pub fn team_rollout(
                 def_sub_io=own_sub_arr,
               )
               own_hps[own_active] = res_hp
+              knock_off_mc_after_hit(mv_opp, before, res_hp, opp_hps[opp_active], opp[opp_active].ability, own[own_active], own_item_consumed, own_active)
               opp_sub_hit = res_sub_blocks
               opp_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -4273,6 +4275,7 @@ pub fn team_rollout(
                 def_sub_io=own_sub_arr,
               )
               own_hps[own_active] = res_hp
+              knock_off_mc_after_hit(mv_opp, before, res_hp, opp_hps[opp_active], opp[opp_active].ability, own[own_active], own_item_consumed, own_active)
               opp_sub_hit = res_sub_blocks
               opp_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -4626,6 +4629,7 @@ pub fn team_rollout(
                 def_sub_io=opp_sub_arr,
               )
               opp_hps[opp_active] = res_hp
+              knock_off_mc_after_hit(mv_own, before, res_hp, own_hps[own_active], own[own_active].ability, opp[opp_active], opp_item_consumed, opp_active)
               own_sub_hit = res_sub_blocks
               own_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -4875,6 +4879,7 @@ pub fn team_rollout(
               def_sub_io=opp_sub_arr,
             )
             opp_hps[opp_active] = res_hp
+            knock_off_mc_after_hit(mv_own, before, res_hp, own_hps[own_active], own[own_active].ability, opp[opp_active], opp_item_consumed, opp_active)
             own_sub_hit = res_sub_blocks
             own_connected = !res_immune &&
               mc_parting_shot_keeps_switch(
@@ -5123,6 +5128,7 @@ pub fn team_rollout(
               def_sub_io=own_sub_arr,
             )
             own_hps[own_active] = res_hp
+            knock_off_mc_after_hit(mv_opp, before, res_hp, opp_hps[opp_active], opp[opp_active].ability, own[own_active], own_item_consumed, own_active)
             opp_sub_hit = res_sub_blocks
             opp_connected = !res_immune &&
               mc_parting_shot_keeps_switch(
@@ -5449,12 +5455,12 @@ pub fn team_rollout(
         own_hps[own_active] = eot_leftovers_heal(
           own_hps[own_active],
           own_max,
-          own[own_active].item,
+          consumed_item_view(own, own_active, own_item_consumed).item,
         )
         opp_hps[opp_active] = eot_leftovers_heal(
           opp_hps[opp_active],
           opp_max,
-          opp[opp_active].item,
+          consumed_item_view(opp, opp_active, opp_item_consumed).item,
         )
 
         // === Step 4.2-bis: グラスフィールド回復 (Stage H parity) ===

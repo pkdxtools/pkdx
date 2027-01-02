@@ -148,3 +148,27 @@ pub fn knock_off_after_hit_leaves(
   }
   out
 }
+
+///|
+/// MC の命中後の剥がし。受け手の HP が減ったときだけ命中とみなす。みがわり・まもる・
+/// 外れ・無効は HP が変わらないので剥がさない。使用者が倒れていれば剥がさない。
+pub fn knock_off_mc_after_hit(
+  mv : @model.Move,
+  def_before : Int,
+  def_after : Int,
+  atk_hp : Int,
+  atk_ability : String,
+  defender : Combatant,
+  def_consumed : Array[Bool],
+  def_slot : Int,
+) -> Unit {
+  if !is_knock_off(mv.name) || def_after >= def_before || atk_hp <= 0 {
+    return
+  }
+  if def_slot < 0 || def_slot >= def_consumed.length() || def_consumed[def_slot] {
+    return
+  }
+  if knock_off_removes(defender, atk_ability) {
+    def_consumed[def_slot] = true
+  }
+}

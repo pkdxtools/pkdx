@@ -1093,6 +1093,22 @@ champout の iteminfo: 「相手の能力が上がった時　自分も同じよ
 - 誰もしろいハーブもものまねハーブも持っていなければ、探索中のコピー判定はしない。
 - **未モデル**: なげつける、トリック等の持ち物移動、たんじゅん、味方の上昇のコピー。シングルとダブルの命中・回避ランクは上の命中・回避節。
 
+### はたきおとす (Knock Off, 持ち物) — シングル DP / MC
+
+**威力 (1.5 倍)**: 受け手が剥がせる持ち物を持つとき `base * 3 / 2`（65 → 97）。剥がせる = 持ち物があり、消費済みでなく、持ち主のメガストーン（`mega_form` が `Some`）ではない。特性は見ない。ねんちゃくの受け手にも 1.5 倍は掛かる。みがわりに当たった場合も、命中で剥がせていれば 1.5 倍のダメージがみがわりの HP を削る。実装: `src/payoff/knock_off.mbt` の `knock_off_boosts` が `build_input_with_ranks` と `combatant_to_cache_key_input` の `def_item_removable` に入る。
+
+**剥がし**: 使用者が生きていて、命中した（みがわりに当たらず、まもる・外れ・無効では変化しない）ときに 1 回だけ、受け手の持ち物を消す。受け手が ねんちゃく なら剥がさない。使用者がかたやぶり / ターボブレイズ / テラボルテージなら ねんちゃく を無視して剥がす。受け手が倒れても剥がす（結果に影響しない）。DP は `resolve_attacker_leg` の命中後（ダメージ・木の実・タスキ・まもるの接触反応のあと、`knock_off_after_hit_leaves`）。MC は 6 か所の `team_perform_attack` 呼び出しの直後（`knock_off_mc_after_hit`。受け手の HP が減ったときだけ命中とみなす）。
+
+**剥がしの表現**: 既存の `my_item_consumed` / `opp_item_consumed`（持ち物の消費フラグ）を流用する。消費済みの持ち物は `live_roster` で空として読まれるので、たべのこし・こだわりスカーフ（素早さと技固定）・きあいのタスキ・半減木の実・オボン / フィラのみ等、持ち物を読む既存の経路はすべて持ち物なしとして動く。フラグは交代を跨いで残る。DP のメモキーは `SwitchingGameState` の `derive(Hash, Eq)` に含まれる。
+
+**Showdown との対応と近似**:
+- 根拠: Showdown の `test/sim/moves/knockoff.js`（みがわりで剥がさない、プレート / ドライブ / 正しいメガストーンは剥がさない、誤ったメガストーンは剥がす、使用者が倒れると剥がさない、ねんちゃく / かたやぶり）。`data/moves.ts` の `knockoff` 本文は取得できなかった（WebFetch の 100k 文字上限）。
+- ねんちゃくの威力: Showdown の威力判定は item 単体の TakeItem（`singleEvent`）で、ねんちゃくは剥がしの経路（`takeItem`）でだけ止まるという読みで、威力は 1.5 倍のまま。Bulbapedia の記述（みがわりとねんちゃくは「剥がさないが威力は上がる」）と一致する。ただし `knockoff` 本文で直接確認できていないので、本文を取れた時点で検証する。
+- 剥がしのタイミング: 命中時の木の実・タスキ・まもるの反応のあとに剥がす（仕様の指定どおり）。Showdown で木の実の発動が剥がしより後になる場合、pkdx と差が出る（剥がされた木の実は発動しない）。
+- 多段: はたきおとすは単発のみ。
+- 未対応: ダブル（ダブルの `used_item` を使うモデルには未接続。`double_turn` の入力で `def_item_removable` を false に固定しているので、ダブルの威力と剥がしは従来どおり）。どろぼう / トリック / すりかえ / なげつける（剥がした持ち物を移す・捨てる経路は未実装）。
+- 1 対 1 の平均ダメージ（`monte_carlo` / `cli_nash` の `mean_damage_ratio`）は `build_input_with_ranks` を経由するので、持ち物があれば 1.5 倍を掛ける（剥がしの状態を持たない単発の見積もり）。
+
 ### ばけのかわ (Disguise, ミミッキュ専用) — DP
 
 - **状態**: `SwitchingGameState` に per-slot `my_disguise_busted : Array[Bool]` / `opp_disguise_busted : Array[Bool]` を追加 (`false` = 未消費 intact、`true` = 剥がれ済み busted)。HP / ランク等と同じく state の一部なので DP cache key に含まれ、intact / busted で別 state として memoize される。書き込みは `with_disguise_busted` が copy-on-write で行い、**交代でリセットしない** (1 戦闘 1 回)。

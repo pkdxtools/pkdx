@@ -59,6 +59,45 @@ fn mark_choice_void(s : SwitchingGameState, is_me : Bool) -> SwitchingGameState 
 }
 
 ///|
+pub fn item_transfer_outcome(
+  move_name : String,
+  attacker : Combatant,
+  defender : Combatant,
+) -> (String, String)? {
+  let atk_item = attacker.item
+  let def_item = defender.item
+  if is_thief_move(move_name) {
+    if atk_item != "" || def_item == "" || !knock_off_removes(defender, attacker.ability) {
+      return None
+    }
+    if is_own_mega_stone({ ..attacker, item: def_item }) {
+      return None
+    }
+    Some((def_item, ""))
+  } else {
+    if defender.ability == "ねんちゃく" && !breaks_holder_ability(attacker.ability) {
+      return None
+    }
+    if atk_item == "" && def_item == "" {
+      return None
+    }
+    if def_item != "" && !knock_off_removes(defender, attacker.ability) {
+      return None
+    }
+    if atk_item != "" && !knock_off_can_take(attacker) {
+      return None
+    }
+    if atk_item != "" && is_own_mega_stone({ ..defender, item: atk_item }) {
+      return None
+    }
+    if def_item != "" && is_own_mega_stone({ ..attacker, item: def_item }) {
+      return None
+    }
+    Some((def_item, atk_item))
+  }
+}
+
+///|
 fn item_transfer_leaf(
   s : SwitchingGameState,
   attacker_is_me : Bool,
@@ -91,34 +130,9 @@ fn item_transfer_leaf(
   let def_item = slot_item_now(defender.item, def_flags, def_items, defender_slot)
   let atk_c = { ..attacker, item: atk_item }
   let def_c = { ..defender, item: def_item }
-  let (new_atk, new_def) = if is_thief_move(mv.name) {
-    if atk_item != "" || def_item == "" || !knock_off_removes(def_c, attacker.ability) {
-      return s
-    }
-    if is_own_mega_stone({ ..attacker, item: def_item }) {
-      return s
-    }
-    (def_item, "")
-  } else {
-    if defender.ability == "ねんちゃく" && !breaks_holder_ability(attacker.ability) {
-      return s
-    }
-    if atk_item == "" && def_item == "" {
-      return s
-    }
-    if def_item != "" && !knock_off_removes(def_c, attacker.ability) {
-      return s
-    }
-    if atk_item != "" && !knock_off_can_take(atk_c) {
-      return s
-    }
-    if atk_item != "" && is_own_mega_stone({ ..defender, item: atk_item }) {
-      return s
-    }
-    if def_item != "" && is_own_mega_stone({ ..attacker, item: def_item }) {
-      return s
-    }
-    (def_item, atk_item)
+  let (new_atk, new_def) = match item_transfer_outcome(mv.name, atk_c, def_c) {
+    Some(pair) => pair
+    None => return s
   }
   let (atk_flags2, atk_items2) = write_slot_item(
     atk_flags, atk_items, atk_n, attacker_slot, new_atk,
@@ -294,35 +308,10 @@ pub fn item_transfer_mc_after_hit(
   let atk_item = if atk_consumed[atk_slot] { "" } else { atk_team[atk_slot].item }
   let def_item = if def_consumed[def_slot] { "" } else { def_team[def_slot].item }
   let def_c = { ..def_team[def_slot], item: def_item }
-  let atk_c = { ..atk_team[atk_slot], item: atk_item }
-  let (new_atk, new_def) = if is_thief_move(mv.name) {
-    if atk_item != "" || def_item == "" || !knock_off_removes(def_c, atk_ability) {
-      return
-    }
-    if is_own_mega_stone({ ..atk_c, item: def_item }) {
-      return
-    }
-    (def_item, "")
-  } else {
-    if def_c.ability == "ねんちゃく" && !breaks_holder_ability(atk_ability) {
-      return
-    }
-    if atk_item == "" && def_item == "" {
-      return
-    }
-    if def_item != "" && !knock_off_removes(def_c, atk_ability) {
-      return
-    }
-    if atk_item != "" && !knock_off_can_take(atk_c) {
-      return
-    }
-    if atk_item != "" && is_own_mega_stone({ ..def_c, item: atk_item }) {
-      return
-    }
-    if def_item != "" && is_own_mega_stone({ ..atk_c, item: def_item }) {
-      return
-    }
-    (def_item, atk_item)
+  let atk_c = { ..atk_team[atk_slot], item: atk_item, ability: atk_ability }
+  let (new_atk, new_def) = match item_transfer_outcome(mv.name, atk_c, def_c) {
+    Some(pair) => pair
+    None => return
   }
   mc_set_slot_item(atk_base, atk_team, atk_consumed, atk_slot, new_atk)
   mc_set_slot_item(def_base, def_team, def_consumed, def_slot, new_def)

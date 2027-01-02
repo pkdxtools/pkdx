@@ -976,8 +976,10 @@ fn rollout_land(
   let lost = if before > after { before - after } else { 0 }
   let absorbed = sub_before - dsub_at(state, target)
   let fully_absorbed = absorbed > 0 && lost == 0
-  let def = defender_of(state, target, my, opp)
-  apply_double_drain(state, actor, mv, lost + absorbed, def.ability, my, opp)
+  apply_double_drain(
+    state, actor, mv, lost + absorbed, defender_of(state, target, my, opp).ability,
+    my, opp,
+  )
   if fully_absorbed {
     return (absorbed, true)
   }
@@ -987,6 +989,10 @@ fn rollout_land(
   if after <= 0 {
     return (lost + absorbed, true)
   }
+  if connected {
+    double_item_transfer_hit(state, live_slot(state, actor), target, mv, my, opp)
+  }
+  let def = defender_of(state, target, my, opp)
   if state.effect_live != 0 {
     rollout_connected_effects(
       cache, state, actors, actor_idx, actor, target, mv, atk, def, lost, rng,

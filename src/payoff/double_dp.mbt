@@ -100,6 +100,7 @@ priv struct DoubleDpKey {
   cf : Int
   at : Int
   iu : Int
+  mi : String
   wf : Int
   bn : Int
   bs : Int
@@ -191,6 +192,7 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     cf: s.confusion,
     at: s.attract,
     iu: s.used_item,
+    mi: pack_moved_items(s),
     wf: pack_board(s),
     bn: s.bind,
     bs: s.bind_src,
@@ -249,6 +251,8 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     confusion: s.confusion,
     attract: s.attract,
     used_item: s.used_item,
+    item_live: s.item_live,
+    item_moved: copy_item_row(s.item_moved, s.item_live),
     board_live: s.board_live,
     weather: s.weather,
     weather_turns: s.weather_turns,
@@ -864,9 +868,11 @@ fn prune_slot_actions(
                   )
                   let self_ok = self_hp_not_worse(mk, mi, leaf~, ooze~)
                   let self_eq = self_cost_equal(mk, mi)
-                  if (rel == 0 && self_eq && k < i && same && covered) ||
-                    (rel == 0 && !self_eq && self_ok && covered) ||
-                    (leaf && rel == 1 && covered && self_ok) {
+                  if !item_move_protected(mi.name) &&
+                    !is_item_swap_move(mk.name) &&
+                    ((rel == 0 && self_eq && k < i && same && covered) ||
+                      (rel == 0 && !self_eq && self_ok && covered) ||
+                      (leaf && rel == 1 && covered && self_ok)) {
                     drop[i] = true
                   }
                 }

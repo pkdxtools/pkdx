@@ -266,7 +266,7 @@ fn slot_move_inert(
   if is_screen_move(mv.name) || (screen_live && breaks_screens(mv.name)) {
     return false
   }
-  if is_double_pivot_move(mv.name) {
+  if is_double_pivot_move(mv.name) || item_move_protected(mv.name) {
     return false
   }
   if mv.self_ko ||

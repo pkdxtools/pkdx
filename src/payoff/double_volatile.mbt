@@ -119,11 +119,54 @@ fn item_used(state : DoubleFieldHp, mine : Bool, squad : Int) -> Bool {
 }
 
 ///|
+fn clear_item_used(state : DoubleFieldHp, mine : Bool, squad : Int) -> Unit {
+  let bit = item_bit(mine, squad)
+  if bit != 0 && (state.used_item / bit) % 2 == 1 {
+    state.used_item = state.used_item - bit
+  }
+}
+
+///|
+fn moved_item_index(mine : Bool, squad : Int) -> Int {
+  if squad < 0 || squad > 3 {
+    -1
+  } else if mine {
+    squad
+  } else {
+    squad + 4
+  }
+}
+
+///|
+fn moved_item_of(state : DoubleFieldHp, mine : Bool, squad : Int) -> String {
+  let i = moved_item_index(mine, squad)
+  if state.item_live == 0 || i < 0 || i >= state.item_moved.length() {
+    ""
+  } else {
+    state.item_moved[i]
+  }
+}
+
+///|
+fn set_moved_item(
+  state : DoubleFieldHp,
+  mine : Bool,
+  squad : Int,
+  item : String,
+) -> Unit {
+  let i = moved_item_index(mine, squad)
+  if state.item_live != 0 && i >= 0 && i < state.item_moved.length() {
+    state.item_moved[i] = item
+  }
+}
+
+///|
 fn mark_item_used(state : DoubleFieldHp, mine : Bool, squad : Int) -> Unit {
   let bit = item_bit(mine, squad)
   if bit != 0 && (state.used_item / bit) % 2 == 0 {
     state.used_item = state.used_item + bit
   }
+  set_moved_item(state, mine, squad, "")
 }
 
 ///|
@@ -133,7 +176,10 @@ fn held_view(
   squad : Int,
   mon : Combatant,
 ) -> Combatant {
-  if state.used_item == 0 || mon.item == "" || !item_used(state, is_me, squad) {
+  let moved = moved_item_of(state, is_me, squad)
+  if moved != "" {
+    { ..mon, item: moved }
+  } else if state.used_item == 0 || mon.item == "" || !item_used(state, is_me, squad) {
     mon
   } else {
     { ..mon, item: "" }

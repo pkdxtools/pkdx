@@ -139,6 +139,29 @@ fn dsub_or_inflict(
 }
 
 ///|
+fn dsub_reaches_body(
+  s : DoubleFieldHp,
+  target : @doubles.DoubleSlot,
+  attacker_ability : String,
+  mv : @model.Move,
+  dmg : Int,
+  hits : Int,
+) -> Bool {
+  if !dsub_blocks_hit(s, target, attacker_ability, mv) {
+    true
+  } else if dmg <= 0 {
+    false
+  } else {
+    let (_, _, leftover, left_hits) = substitute_absorb(
+      s.sub[slot_index(target)],
+      dmg,
+      hits,
+    )
+    left_hits > 0 && leftover > 0
+  }
+}
+
+///|
 fn dsub_swap_slots(s : DoubleFieldHp, i : Int, j : Int) -> Unit {
   if s.sub_live != 0 {
     exchange_ints(s.sub, i, j)

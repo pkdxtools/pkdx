@@ -726,7 +726,6 @@ fn double_hit_parts(
   let input = {
     ..build_input_with_ranks(atk, def, mv, stage, def_stage, weather~, field~, wall~),
     is_double: true,
-    def_item_removable: false,
   }
   let r = @damage.calc_damage(input)
   if r.is_immune {
@@ -1053,15 +1052,25 @@ fn apply_hit(
       let hit = parts_for(
         cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~, wall~,
       )
-      dsub_or_inflict(s, target, hit.dmg, hit.hits, atk.ability, mv)
+      double_land_damage(
+        s, origin, target, mv, atk.ability, hit, hit.dmg, my, opp,
+      )
       !hit.immune
     }
     GuardQuarter => {
       let hit = parts_for(
         cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~, wall~,
       )
-      dsub_or_inflict(
-        s, target, @damage.round5(hit.dmg, 1024), hit.hits, atk.ability, mv,
+      double_land_damage(
+        s,
+        origin,
+        target,
+        mv,
+        atk.ability,
+        hit,
+        @damage.round5(hit.dmg, 1024),
+        my,
+        opp,
       )
       !hit.immune
     }

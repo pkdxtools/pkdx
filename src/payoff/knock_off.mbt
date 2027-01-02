@@ -7,7 +7,7 @@
 /// 特性を無視するので止まらない。
 ///
 /// 持ち主の種族に対応するメガストーンは剥がせない。種族の違う持ち主のメガストーンは剥がせる
-/// (Showdown の onTakeItem と同じ分岐。種族は `global_no` で比べる)。
+/// (Showdown の onTakeItem と同じ分岐。種族は `global_no`、無ければ名前から引いた番号で比べる)。
 
 ///|
 pub fn is_knock_off(move_name : String) -> Bool {
@@ -110,10 +110,31 @@ fn mega_stone_species(item : String) -> String {
 
 ///|
 /// 持ち主が自分の種族に使うメガストーン。Showdown の onTakeItem と同じく種族だけで決まり、
-/// `mega_form` の有無や mega 後の名前には依らない (`global_no` は mega 後も変わらない)。
+/// `mega_form` の有無や mega 後の名前には依らない。select 入力は `global_no` に既定値 "0000"
+/// を入れるので、番号が無いときは名前 (基本形・mega 後・`mega_form`) から種族を引く。
 fn is_own_mega_stone(holder : Combatant) -> Bool {
-  let species = mega_stone_species(holder.item)
-  species != "" && species == holder.pokemon.global_no
+  let stone = mega_stone_species(holder.item)
+  if stone == "" {
+    return false
+  }
+  let global_no = holder.pokemon.global_no
+  if global_no != "" && global_no != "0000" {
+    return stone == global_no
+  }
+  stone == holder_species_from_names(holder)
+}
+
+///|
+/// 名前から引いた持ち主の種族番号。どの名前も引けなければ "" を返し、石は剥がせる側に倒れる。
+fn holder_species_from_names(holder : Combatant) -> String {
+  let by_base = mega_species_by_name(holder.pokemon.name_ja)
+  if by_base != "" {
+    return by_base
+  }
+  match holder.mega_form {
+    Some(m) => mega_species_by_name(m.name_ja)
+    None => ""
+  }
 }
 
 ///|

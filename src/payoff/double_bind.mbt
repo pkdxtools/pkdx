@@ -47,7 +47,12 @@ fn bind_source_hp(state : DoubleFieldHp, code : Int) -> Int {
 }
 
 ///|
-fn bind_source_item(code : Int, my : Array[Combatant], opp : Array[Combatant]) -> String {
+fn bind_source_item(
+  state : DoubleFieldHp,
+  code : Int,
+  my : Array[Combatant],
+  opp : Array[Combatant],
+) -> String {
   if code <= 0 {
     return ""
   }
@@ -57,7 +62,7 @@ fn bind_source_item(code : Int, my : Array[Combatant], opp : Array[Combatant]) -
   if squad < 0 || squad >= team.length() {
     ""
   } else {
-    team[squad].item
+    held_view(state, is_me, squad, team[squad]).item
   }
 }
 
@@ -247,7 +252,7 @@ fn tick_double_binds(
       continue
     }
     let mon = defender_of(state, slot, my, opp)
-    let item = bind_source_item(code, my, opp)
+    let item = bind_source_item(state, code, my, opp)
     let (next_hp, next_turns) = tick_one_bind(
       turns, hp, source_hp, combatant_max_hp(mon), mon.ability, item,
     )

@@ -1813,8 +1813,11 @@ fn push_mover(
   if move_idx < 0 {
     return
   }
-  let mon = effective_combatant(
-    squad[squad_idx], mega_bit(state, is_me, squad_idx) != 0,
+  let mon = held_view(
+    state,
+    is_me,
+    squad_idx,
+    effective_combatant(squad[squad_idx], mega_bit(state, is_me, squad_idx) != 0),
   )
   if move_idx >= mon.moves.length() {
     return

@@ -127,6 +127,20 @@ fn mark_item_used(state : DoubleFieldHp, mine : Bool, squad : Int) -> Unit {
 }
 
 ///|
+fn held_view(
+  state : DoubleFieldHp,
+  is_me : Bool,
+  squad : Int,
+  mon : Combatant,
+) -> Combatant {
+  if state.used_item == 0 || mon.item == "" || !item_used(state, is_me, squad) {
+    mon
+  } else {
+    { ..mon, item: "" }
+  }
+}
+
+///|
 fn move_is_volatile(mv : @model.Move) -> Bool {
   if mv.confusion_chance > 0 || mv.name == "メロメロ" {
     return true

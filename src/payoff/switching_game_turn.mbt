@@ -316,6 +316,7 @@ fn resolve_pending_attempt(
   pivot_bench? : Int = -1,
   my_team_base? : Array[Combatant] = [],
   opp_team_base? : Array[Combatant] = [],
+  defender_acted? : Bool = false,
 ) -> Array[(Double, SwitchingGameState)] {
   // フラグが 0 のときは同じ workspace。ひんしの付与元だけ 0 にする。
   let ws = scrub_attract_workspace(ws_in)
@@ -361,12 +362,12 @@ fn resolve_pending_attempt(
   if attract_live_ws(ws, is_me) && !confusion_held_through_sleep(status_now) {
     return resolve_while_attracted(
       ws, is_me, mv, mv_idx, mega_now, def_mega_now, pre_state, my_team, opp_team,
-      dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~,
+      dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~, defender_acted~,
     )
   }
   resolve_pending_after_flinch(
     ws, is_me, mv, mv_idx, mega_now, def_mega_now, pre_state, my_team, opp_team,
-    dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~,
+    dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~, defender_acted~,
   )
 }
 
@@ -388,6 +389,7 @@ fn resolve_pending_after_flinch(
   pivot_bench? : Int = -1,
   my_team_base? : Array[Combatant] = [],
   opp_team_base? : Array[Combatant] = [],
+  defender_acted? : Bool = false,
 ) -> Array[(Double, SwitchingGameState)] {
   let slot = if is_me { ws.my_active } else { ws.opp_active }
   let user_team = if is_me { my_team } else { opp_team }
@@ -411,7 +413,7 @@ fn resolve_pending_after_flinch(
   if ctime > 0 && !confusion_held_through_sleep(status_now) {
     return resolve_while_confused(
       ws, is_me, mv, mv_idx, mega_now, def_mega_now, pre_state, my_team, opp_team,
-      dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~,
+      dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~, defender_acted~,
     )
   }
   for o in per_side_attempt(status_now, false, UseMove(mv_idx), acc, thaws_user=thaws) {
@@ -422,6 +424,7 @@ fn resolve_pending_after_flinch(
         ws_from_state(s_o), is_me, mv, mv_idx, mega_now, def_mega_now, false,
         my_team, opp_team, dmg_cache, foe_move, pivot_bench~, my_team_base~,
         opp_team_base~,
+        defender_acted~,
       ) {
         let (p, s) = leg
         result.push((o.prob * p, s))
@@ -463,6 +466,8 @@ priv struct TurnWorkspace {
   opp_crit_boost : Array[Int]
   my_item_consumed : Array[Bool]
   opp_item_consumed : Array[Bool]
+  my_item_override : Array[String?]
+  opp_item_override : Array[String?]
   // ばけのかわ per-slot 消費フラグ (SwitchingGameState と同構造)。ws round-trip
   // で保持する。書き込みは apply_damage_variants_fanout 側、Switch でリセット
   // しない (1 戦闘 1 回のみ)。
@@ -564,6 +569,8 @@ fn ws_from_state(state : SwitchingGameState) -> TurnWorkspace {
     opp_crit_boost: state.opp_crit_boost.copy(),
     my_item_consumed: state.my_item_consumed.copy(),
     opp_item_consumed: state.opp_item_consumed.copy(),
+    my_item_override: state.my_item_override.copy(),
+    opp_item_override: state.opp_item_override.copy(),
     my_disguise_busted: state.my_disguise_busted.copy(),
     opp_disguise_busted: state.opp_disguise_busted.copy(),
     my_flinched: state.my_flinched,
@@ -644,6 +651,8 @@ fn ws_to_state(ws : TurnWorkspace, bump_turn~ : Bool) -> SwitchingGameState {
     opp_crit_boost: ws.opp_crit_boost.copy(),
     my_item_consumed: ws.my_item_consumed.copy(),
     opp_item_consumed: ws.opp_item_consumed.copy(),
+    my_item_override: ws.my_item_override.copy(),
+    opp_item_override: ws.opp_item_override.copy(),
     my_disguise_busted: ws.my_disguise_busted.copy(),
     opp_disguise_busted: ws.opp_disguise_busted.copy(),
     my_flinched: ws.my_flinched,
@@ -831,9 +840,10 @@ fn resolve_attacker_leg(
   pivot_bench? : Int = -1,
   my_team_base? : Array[Combatant] = [],
   opp_team_base? : Array[Combatant] = [],
+  defender_acted? : Bool = false,
 ) -> Array[(Double, SwitchingGameState)] {
-  let my_team = live_roster(my_team, ws.my_item_consumed)
-  let opp_team = live_roster(opp_team, ws.opp_item_consumed)
+  let my_team = live_roster(my_team, ws.my_item_consumed, item_override=ws.my_item_override)
+  let opp_team = live_roster(opp_team, ws.opp_item_consumed, item_override=ws.opp_item_override)
   let attacker_for_tt = if attacker_is_me {
     my_team[ws.my_active]
   } else {
@@ -1256,9 +1266,19 @@ fn resolve_attacker_leg(
     effective_combatant(atk_c, atk_is_mega).ability,
     attacker_move,
   )
+  let after_transfer = item_transfer_after_hit_leaves(
+    after_knock,
+    attacker_is_me,
+    attacker_active,
+    defender_active,
+    effective_combatant(atk_c, atk_is_mega),
+    def_eff_for_knock,
+    attacker_move,
+    defender_acted,
+  )
   // 設置でも除去でもない技は同じ配列を返す。
   hazard_after_hit_leaves(
-    after_knock,
+    after_transfer,
     attacker_is_me,
     attacker_active,
     defender_active,
@@ -1433,7 +1453,7 @@ fn resolve_moves(
       for x in resolve_pending_attempt(
         ws_from_state(s1), second_is_me, second_move, second_mv_idx,
         second_mega_now, second_def_mega_now, state, my_team, opp_team, dmg_cache,
-        Some(first_move), pivot_bench=second_pivot, my_team_base~, opp_team_base~,
+        Some(first_move), pivot_bench=second_pivot, my_team_base~, opp_team_base~, defender_acted=true,
       ) {
         let (p2, s2) = x
         final_outs.push((p1 * p2, clone_state(s2, 1)))
@@ -1459,7 +1479,7 @@ fn resolve_moves(
     let after_second = resolve_attacker_leg(
       ws2, second_is_me, second_move, second_mv_idx, second_mega_now, second_def_mega_now,
       second_burn, my_team, opp_team, dmg_cache, Some(first_move),
-      pivot_bench=second_pivot, my_team_base~, opp_team_base~,
+      pivot_bench=second_pivot, my_team_base~, opp_team_base~, defender_acted=true,
     )
     for x in after_second {
       let (p2, s2) = x
@@ -1501,6 +1521,8 @@ fn clone_state(
     opp_crit_boost: state.opp_crit_boost.copy(),
     my_item_consumed: state.my_item_consumed.copy(),
     opp_item_consumed: state.opp_item_consumed.copy(),
+    my_item_override: state.my_item_override.copy(),
+    opp_item_override: state.opp_item_override.copy(),
     my_disguise_busted: state.my_disguise_busted.copy(),
     opp_disguise_busted: state.opp_disguise_busted.copy(),
     my_flinched: state.my_flinched,
@@ -1718,8 +1740,8 @@ pub fn transition_with_cache(
   my_pending? : Bool = false,
   opp_pending? : Bool = false,
 ) -> Array[(Double, SwitchingGameState)] {
-  let my_team = live_roster(my_team, state.my_item_consumed)
-  let opp_team = live_roster(opp_team, state.opp_item_consumed)
+  let my_team = live_roster(my_team, state.my_item_consumed, item_override=state.my_item_override)
+  let opp_team = live_roster(opp_team, state.opp_item_consumed, item_override=state.opp_item_override)
   // Normalise `Mega(mi)` into `UseMove(mi)` plus a same-turn mega trigger.
   // This keeps the existing per-pair arms minimal and funnels every damage
   // call through the `resolve_moves` helper, which is already rank-aware.
@@ -2181,6 +2203,8 @@ pub fn transition_with_cache(
           opp_crit_boost: opp_crit_boost_new,
           my_item_consumed: my_i,
           opp_item_consumed: opp_i,
+          my_item_override: state.my_item_override.copy(),
+          opp_item_override: state.opp_item_override.copy(),
           my_disguise_busted: state.my_disguise_busted.copy(),
           opp_disguise_busted: state.opp_disguise_busted.copy(),
           my_flinched: state.my_flinched,
@@ -2272,6 +2296,8 @@ pub fn transition_with_cache(
     opp_crit_boost: opp_crit_boost_new,
     my_item_consumed: my_item_consumed_new,
     opp_item_consumed: opp_item_consumed_new,
+    my_item_override: state.my_item_override.copy(),
+    opp_item_override: state.opp_item_override.copy(),
     // ばけのかわ: transition では剥がれ状態を書き換えず、そのまま持ち越す
     // (Switch でもリセットしない)。実際の bust 書き込みは attack_event の
     // apply_damage_variants_fanout が copy-on-write で行う。
@@ -2841,6 +2867,8 @@ fn pass_turn_state(
     opp_crit_boost: state.opp_crit_boost.copy(),
     my_item_consumed: state.my_item_consumed.copy(),
     opp_item_consumed: state.opp_item_consumed.copy(),
+    my_item_override: state.my_item_override.copy(),
+    opp_item_override: state.opp_item_override.copy(),
     my_disguise_busted: state.my_disguise_busted.copy(),
     opp_disguise_busted: state.opp_disguise_busted.copy(),
     my_flinched: state.my_flinched,
@@ -3019,8 +3047,8 @@ pub fn attempt_turn_with_cache(
   opp_team : Array[Combatant],
   dmg_cache : DamageCache,
 ) -> Array[(Double, SwitchingGameState)] {
-  let my_team = live_roster(my_team, state.my_item_consumed)
-  let opp_team = live_roster(opp_team, state.opp_item_consumed)
+  let my_team = live_roster(my_team, state.my_item_consumed, item_override=state.my_item_override)
+  let opp_team = live_roster(opp_team, state.opp_item_consumed, item_override=state.opp_item_override)
   // 命中判定はメガフラグを書く前。このターンの Mega を実効特性・タイプへ渡す。
   let my_mega_trigger = is_mega_action(my_action)
   let opp_mega_trigger = is_mega_action(opp_action)
@@ -3161,6 +3189,8 @@ pub fn attempt_turn_with_cache(
         opp_crit_boost: state.opp_crit_boost.copy(),
         my_item_consumed: state.my_item_consumed,
         opp_item_consumed: state.opp_item_consumed,
+    my_item_override: state.my_item_override,
+    opp_item_override: state.opp_item_override,
         my_disguise_busted: state.my_disguise_busted,
         opp_disguise_busted: state.opp_disguise_busted,
         my_flinched: state.my_flinched,
@@ -3701,6 +3731,8 @@ fn partial_act_outcomes(
     opp_crit_boost,
     my_item_consumed,
     opp_item_consumed,
+    my_item_override: state.my_item_override,
+    opp_item_override: state.opp_item_override,
     // ばけのかわ: partial-act でも剥がれ状態は書き換えず持ち越す。bust 書き込み
     // は attack_event の apply_damage_variants_fanout が担う。
     my_disguise_busted: state.my_disguise_busted.copy(),
@@ -4184,8 +4216,8 @@ pub fn value(
       dp_profile_add(dp_profile_nodes)
     }
   }
-  let my_team = live_roster(my_team, state.my_item_consumed)
-  let opp_team = live_roster(opp_team, state.opp_item_consumed)
+  let my_team = live_roster(my_team, state.my_item_consumed, item_override=state.my_item_override)
+  let opp_team = live_roster(opp_team, state.opp_item_consumed, item_override=state.opp_item_override)
   let actions_me = alive_actions(
     state.my_active,
     state.my_hps,
@@ -4456,6 +4488,8 @@ pub fn switching_game_winrate_stats(
     opp_crit_boost: Array::make(opp_team.length(), 0),
     my_item_consumed: Array::make(my_team.length(), false),
     opp_item_consumed: Array::make(opp_team.length(), false),
+    my_item_override: [],
+    opp_item_override: [],
     my_disguise_busted: Array::make(my_team.length(), false),
     opp_disguise_busted: Array::make(opp_team.length(), false),
     my_flinched: false,

@@ -58,6 +58,8 @@ fn b4_state_from_weather(
     my_item_consumed: Array::make(my_team.length(), false),
     my_disguise_busted: Array::make(my_team.length(), false),
     opp_item_consumed: Array::make(opp_team.length(), false),
+    my_item_override: [],
+    opp_item_override: [],
     opp_disguise_busted: Array::make(opp_team.length(), false),
     my_flinched: false,
     opp_flinched: false,

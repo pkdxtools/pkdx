@@ -1382,6 +1382,8 @@ fn with_status_set(
     opp_crit_boost: state.opp_crit_boost.copy(),
     my_item_consumed: state.my_item_consumed.copy(),
     opp_item_consumed: state.opp_item_consumed.copy(),
+    my_item_override: state.my_item_override.copy(),
+    opp_item_override: state.opp_item_override.copy(),
     my_disguise_busted: state.my_disguise_busted.copy(),
     opp_disguise_busted: state.opp_disguise_busted.copy(),
     my_flinched: state.my_flinched,
@@ -1614,8 +1616,8 @@ pub fn apply_eot(
   my_team : Array[Combatant],
   opp_team : Array[Combatant],
 ) -> SwitchingGameState {
-  let my_team = live_roster(my_team, state.my_item_consumed)
-  let opp_team = live_roster(opp_team, state.opp_item_consumed)
+  let my_team = live_roster(my_team, state.my_item_consumed, item_override=state.my_item_override)
+  let opp_team = live_roster(opp_team, state.opp_item_consumed, item_override=state.opp_item_override)
   // キーのみ / ラムのみ。こんらんしていないときは同じ state。
   let state = cure_confusion_berries(state, my_team, opp_team)
   let my_hps = state.my_hps.copy()
@@ -1989,6 +1991,8 @@ pub fn apply_eot(
     opp_crit_boost: state.opp_crit_boost.copy(),
     my_item_consumed,
     opp_item_consumed,
+    my_item_override: state.my_item_override.copy(),
+    opp_item_override: state.opp_item_override.copy(),
     my_disguise_busted: state.my_disguise_busted.copy(),
     opp_disguise_busted: state.opp_disguise_busted.copy(),
     my_flinched: state.my_flinched,

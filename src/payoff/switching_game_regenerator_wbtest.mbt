@@ -83,6 +83,8 @@ fn rg_state(
     opp_crit_boost: [0, 0],
     my_item_consumed: [false, false],
     opp_item_consumed: [false, false],
+    my_item_override: [],
+    opp_item_override: [],
     my_disguise_busted: [false, false],
     opp_disguise_busted: [false, false],
     my_flinched: false,

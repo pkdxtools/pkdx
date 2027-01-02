@@ -74,6 +74,8 @@ fn mk_field_state() -> SwitchingGameState {
     my_item_consumed: [false, false],
     my_disguise_busted: [false, false],
     opp_item_consumed: [false, false],
+    my_item_override: [],
+    opp_item_override: [],
     opp_disguise_busted: [false, false],
     my_flinched: false,
     opp_flinched: false,

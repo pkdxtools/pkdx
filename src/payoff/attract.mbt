@@ -565,6 +565,7 @@ fn resolve_while_attracted(
   pivot_bench? : Int = -1,
   my_team_base? : Array[Combatant] = [],
   opp_team_base? : Array[Combatant] = [],
+  defender_acted? : Bool = false,
 ) -> Array[(Double, SwitchingGameState)] {
   let slot = if is_me { ws.my_active } else { ws.opp_active }
   let user_team = if is_me { my_team } else { opp_team }
@@ -581,7 +582,7 @@ fn resolve_while_attracted(
       result.push((p_pre * ATTRACT_IMMOBILIZE_RATE, ws_to_state(ws_st, bump_turn=false)))
       let acted = resolve_pending_after_flinch(
         ws_st, is_me, mv, mv_idx, mega_now, def_mega_now, pre_state, my_team, opp_team,
-        dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~,
+        dmg_cache, foe_move, pivot_bench~, my_team_base~, opp_team_base~, defender_acted~,
       )
       for j = 0; j < acted.length(); j = j + 1 {
         let (p, s) = acted[j]

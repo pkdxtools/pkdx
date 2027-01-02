@@ -106,6 +106,16 @@ fn status_move_targets_foe(mv : @model.Move) -> Bool {
 }
 
 ///|
+fn substitute_blocks_status_hit(
+  holder_sub : Int,
+  attacker_ability : String,
+  mv : @model.Move,
+) -> Bool {
+  substitute_blocks_hit(holder_sub, attacker_ability, mv) &&
+  status_move_targets_foe(mv)
+}
+
+///|
 fn substitute_blocks_status(
   state : SwitchingGameState,
   attacker_is_me : Bool,
@@ -113,8 +123,25 @@ fn substitute_blocks_status(
   mv : @model.Move,
 ) -> Bool {
   let holder_sub = if attacker_is_me { state.opp_sub } else { state.my_sub }
-  substitute_blocks_hit(holder_sub, attacker_ability, mv) &&
-  status_move_targets_foe(mv)
+  substitute_blocks_status_hit(holder_sub, attacker_ability, mv)
+}
+
+///|
+fn mc_substitute_use(
+  hp_io : Array[Int],
+  slot : Int,
+  max_hp : Int,
+  sub_io : Array[Int],
+) -> Unit {
+  if slot < 0 || slot >= hp_io.length() || sub_io.length() != 1 {
+    return
+  }
+  if substitute_use_fails(hp_io[slot], max_hp, sub_io[0]) {
+    return
+  }
+  let cost = substitute_cost(max_hp)
+  hp_io[slot] = hp_io[slot] - cost
+  sub_io[0] = cost
 }
 
 ///|

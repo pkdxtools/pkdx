@@ -1458,11 +1458,23 @@ fn team_perform_attack(
   extra_live? : Int = 0,
   atk_crit_boost? : Int = 0,
   def_poisoned? : Bool = false,
+  atk_hp_io? : Array[Int] = [],
+  atk_slot? : Int = 0,
+  atk_sub_io? : Array[Int] = [],
+  def_sub_io? : Array[Int] = [],
 ) -> (Int, Int, Bool, Bool) {
   // まもる自体。バッファを渡したときだけ stall を進める。渡さない既存呼び出しは従来の return。
   if protect_io.length() >= 2 && is_protect_move(mv.name) {
     mc_commit_protect(mv.name, protect_io, rng)
     return (defender_hp, 0, false, false)
+  }
+  if atk_sub_io.length() == 1 && is_substitute_move(mv.name) {
+    mc_substitute_use(atk_hp_io, atk_slot, combatant_max_hp(attacker), atk_sub_io)
+    return (defender_hp, 0, false, false)
+  }
+  if def_sub_io.length() == 1 &&
+    substitute_blocks_status_hit(def_sub_io[0], attacker.ability, mv) {
+    return (defender_hp, 0, false, true)
   }
   // 壁を張る技。長さ 6 のバッファを渡したときだけ。まもるで防がれたときは張らない。
   // オーロラベールはゆき以外では張らない。
@@ -1730,6 +1742,21 @@ fn team_perform_attack(
   // intact 分岐と同じ 1 回 (`idx`) なので、非 disguise チームの決定性は bit-exact。
   // overkill 分が dmg_for_effects で過大計上されないよう、HP を 0 床にした差分
   // (= actual dealt = min(dmg, defender_hp)) を dmg_for_effects として返す。
+  if def_sub_io.length() == 1 &&
+    substitute_blocks_hit(def_sub_io[0], attacker.ability, mv) {
+    let hits = match most_likely_variant(r) {
+      Some(v) => if v.hits.is_empty() { 1 } else { v.hits.length() }
+      None => 1
+    }
+    let (sub_after, absorbed, leftover, _) = substitute_absorb(
+      def_sub_io[0],
+      burn_halve(raw),
+      hits,
+    )
+    def_sub_io[0] = sub_after
+    let new_hp = if defender_hp - leftover < 0 { 0 } else { defender_hp - leftover }
+    return (new_hp, absorbed, false, false)
+  }
   let dmg0 = burn_halve(raw)
   let dmg = if protect_quarter {
     @damage.round5(dmg0, 1024)
@@ -2647,6 +2674,8 @@ pub fn team_rollout(
   // ほろびのうたは場のアクティブだけ。交代した側だけ 0。相手側は残る。
   let mut own_perish = 0
   let mut opp_perish = 0
+  let own_sub_arr : Array[Int] = [0]
+  let opp_sub_arr : Array[Int] = [0]
   // ねこだまし。None は未追跡 (select の既定)。Some は交代で true、技の行動で false。
   let mut own_fresh : Bool? = my_fresh
   let mut opp_fresh : Bool? = opp_fresh
@@ -3208,6 +3237,7 @@ pub fn team_rollout(
             own_bind = 0
             opp_bind = 0
             own_perish = 0
+            own_sub_arr[0] = 0
             own_prot[0] = 0
             own_prot[1] = 0
             own_two_buf[0] = -1
@@ -3242,6 +3272,7 @@ pub fn team_rollout(
             own_bind = 0
             opp_bind = 0
             opp_perish = 0
+            opp_sub_arr[0] = 0
             opp_prot[0] = 0
             opp_prot[1] = 0
             opp_two_buf[0] = -1
@@ -3573,6 +3604,10 @@ pub fn team_rollout(
                 attacker_hp=own_hps[own_active],
                 hp_live~,
                 extra_live~,
+                atk_hp_io=own_hps,
+                atk_slot=own_active,
+                atk_sub_io=own_sub_arr,
+                def_sub_io=opp_sub_arr,
               )
               opp_hps[opp_active] = res_hp
               own_connected = !res_immune &&
@@ -3731,6 +3766,9 @@ pub fn team_rollout(
               opp, opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed, opp_traced,
               baton=tm_action_is_baton(ao, own, own_active),
             )
+            if own_piv.active != own_active {
+              own_sub_arr[0] = sub_after_pivot(own_sub_arr[0], tm_action_is_baton(ao, own, own_active))
+            }
             own_active = own_piv.active
             own_confusion = own_piv.confusion
             own_attract = own_piv.attract
@@ -3757,6 +3795,9 @@ pub fn team_rollout(
               own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed,
               own_traced,
             )
+            if opp_fs.active != opp_active {
+              opp_sub_arr[0] = 0
+            }
             opp_active = opp_fs.active
             opp_confusion = opp_fs.confusion
             opp_attract = opp_fs.attract
@@ -3915,6 +3956,10 @@ pub fn team_rollout(
                 attacker_hp=opp_hps[opp_active],
                 hp_live~,
                 extra_live~,
+                atk_hp_io=opp_hps,
+                atk_slot=opp_active,
+                atk_sub_io=opp_sub_arr,
+                def_sub_io=own_sub_arr,
               )
               own_hps[own_active] = res_hp
               opp_connected = !res_immune &&
@@ -4051,6 +4096,9 @@ pub fn team_rollout(
               opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed,
               opp_traced,
             )
+            if own_fs2.active != own_active {
+              own_sub_arr[0] = 0
+            }
             own_active = own_fs2.active
             own_confusion = own_fs2.confusion
             own_attract = own_fs2.attract
@@ -4193,6 +4241,10 @@ pub fn team_rollout(
                 attacker_hp=opp_hps[opp_active],
                 hp_live~,
                 extra_live~,
+                atk_hp_io=opp_hps,
+                atk_slot=opp_active,
+                atk_sub_io=opp_sub_arr,
+                def_sub_io=own_sub_arr,
               )
               own_hps[own_active] = res_hp
               opp_connected = !res_immune &&
@@ -4351,6 +4403,9 @@ pub fn team_rollout(
               own, own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed, own_traced,
               baton=tm_action_is_baton(ap, opp, opp_active),
             )
+            if opp_piv.active != opp_active {
+              opp_sub_arr[0] = sub_after_pivot(opp_sub_arr[0], tm_action_is_baton(ap, opp, opp_active))
+            }
             opp_active = opp_piv.active
             opp_confusion = opp_piv.confusion
             opp_attract = opp_piv.attract
@@ -4377,6 +4432,9 @@ pub fn team_rollout(
               opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed,
               opp_traced,
             )
+            if own_fs.active != own_active {
+              own_sub_arr[0] = 0
+            }
             own_active = own_fs.active
             own_confusion = own_fs.confusion
             own_attract = own_fs.attract
@@ -4533,6 +4591,10 @@ pub fn team_rollout(
                 attacker_hp=own_hps[own_active],
                 hp_live~,
                 extra_live~,
+                atk_hp_io=own_hps,
+                atk_slot=own_active,
+                atk_sub_io=own_sub_arr,
+                def_sub_io=opp_sub_arr,
               )
               opp_hps[opp_active] = res_hp
               own_connected = !res_immune &&
@@ -4669,6 +4731,9 @@ pub fn team_rollout(
               own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed,
               own_traced,
             )
+            if opp_fs2.active != opp_active {
+              opp_sub_arr[0] = 0
+            }
             opp_active = opp_fs2.active
             opp_confusion = opp_fs2.confusion
             opp_attract = opp_fs2.attract
@@ -4773,6 +4838,10 @@ pub fn team_rollout(
               attacker_hp=own_hps[own_active],
               hp_live~,
               extra_live~,
+              atk_hp_io=own_hps,
+              atk_slot=own_active,
+              atk_sub_io=own_sub_arr,
+              def_sub_io=opp_sub_arr,
             )
             opp_hps[opp_active] = res_hp
             own_connected = !res_immune &&
@@ -4909,6 +4978,9 @@ pub fn team_rollout(
             own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed,
             own_traced,
           )
+          if opp_fs3.active != opp_active {
+            opp_sub_arr[0] = 0
+          }
           opp_active = opp_fs3.active
           opp_confusion = opp_fs3.confusion
           opp_attract = opp_fs3.attract
@@ -5012,6 +5084,10 @@ pub fn team_rollout(
               attacker_hp=opp_hps[opp_active],
               hp_live~,
               extra_live~,
+              atk_hp_io=opp_hps,
+              atk_slot=opp_active,
+              atk_sub_io=opp_sub_arr,
+              def_sub_io=own_sub_arr,
             )
             own_hps[own_active] = res_hp
             opp_connected = !res_immune &&
@@ -5148,6 +5224,9 @@ pub fn team_rollout(
             opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed,
             opp_traced,
           )
+          if own_fs3.active != own_active {
+            own_sub_arr[0] = 0
+          }
           own_active = own_fs3.active
           own_confusion = own_fs3.confusion
           own_attract = own_fs3.attract

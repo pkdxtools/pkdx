@@ -933,10 +933,17 @@ fn rollout_land(
     return (0, false)
   }
   let before = hp_at(state, target)
+  let sub_before = dsub_at(state, target)
   let connected = apply_hit(cache, state, actor, target, my, opp)
   match double_guard_hit(state, actor, target, mv, atk.ability) {
     GuardBlock(_) => return (0, false)
     _ => ()
+  }
+  if dsub_blocks_status(state, target, atk.ability, mv) {
+    if is_parting_shot(mv.name) {
+      state.pivot_hit = 1
+    }
+    return (0, false)
   }
   shatter_double_screens(state, live_slot(state, actor), target, mv)
   if rod_nullifies(state, actor, target, my, opp) {
@@ -963,16 +970,22 @@ fn rollout_land(
       state.pivot_hit = 1
     }
   }
-  on_hazard_connect(state, actor, target, mv, my, opp)
+  let absorbed_whole = dsub_absorbs_whole(state, target, before, sub_before)
+  on_hazard_connect(state, actor, target, mv, my, opp, absorbed_whole)
   let after = hp_at(state, target)
   let lost = if before > after { before - after } else { 0 }
+  let absorbed = sub_before - dsub_at(state, target)
+  let fully_absorbed = absorbed > 0 && lost == 0
   let def = defender_of(state, target, my, opp)
-  apply_double_drain(state, actor, mv, lost, def.ability, my, opp)
+  apply_double_drain(state, actor, mv, lost + absorbed, def.ability, my, opp)
+  if fully_absorbed {
+    return (absorbed, true)
+  }
   if after > 0 {
     thaw_hit_target(state, target, mv)
   }
   if after <= 0 {
-    return (lost, true)
+    return (lost + absorbed, true)
   }
   if state.effect_live != 0 {
     rollout_connected_effects(
@@ -982,7 +995,7 @@ fn rollout_land(
     maybe_double_forced_switch_sampled(
       state, actor, target, connected, rng, my, opp,
     )
-    return (lost, true)
+    return (lost + absorbed, true)
   }
   let origin = live_slot(state, actor)
   let boosted = if hand_boosted(state, origin) {
@@ -1030,7 +1043,7 @@ fn rollout_land(
   maybe_double_forced_switch_sampled(
     state, actor, target, connected, rng, my, opp,
   )
-  (lost, true)
+  (lost + absorbed, true)
 }
 
 ///|
@@ -1161,6 +1174,10 @@ fn resolve_actor_sampled(
         return
       } else if is_baton_pass(mv.name) {
         maybe_double_baton_pass(state, actor, my, opp)
+        return
+      } else if state.sub_live != 0 && is_substitute_move(mv.name) {
+        let max_hp = combatant_max_hp(battle_mon(state, actor.is_me, actor.squad, my, opp))
+        dsub_use(state, origin, max_hp)
         return
       }
     None => ()

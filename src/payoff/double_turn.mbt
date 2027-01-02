@@ -125,6 +125,8 @@ priv struct DoubleFieldHp {
   mut confusion : Int
   mut attract : Int
   mut used_item : Int
+  item_live : Int
+  item_moved : Array[String]
   board_live : Int
   mut weather : @model.Weather
   mut weather_turns : Int
@@ -268,6 +270,18 @@ fn copy_hp_row(xs : Array[Int]) -> Array[Int] {
 }
 
 ///|
+fn copy_item_row(xs : Array[String], live : Int) -> Array[String] {
+  if live == 0 {
+    return xs
+  }
+  let out : Array[String] = []
+  for x in xs {
+    out.push(x)
+  }
+  out
+}
+
+///|
 fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
   {
     pos: copy_hp_row(s.pos),
@@ -311,6 +325,8 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     confusion: s.confusion,
     attract: s.attract,
     used_item: s.used_item,
+    item_live: s.item_live,
+    item_moved: copy_item_row(s.item_moved, s.item_live),
     board_live: s.board_live,
     weather: s.weather,
     weather_turns: s.weather_turns,
@@ -1248,8 +1264,10 @@ fn land_and_continue(
   let absorbed = sub_before - dsub_at(state, target)
   let fully_absorbed = absorbed > 0 && lost == 0
   let dealt2 = dealt + lost + absorbed
-  let def = defender_of(state, target, my, opp)
-  apply_double_drain(state, actor, mv, lost + absorbed, def.ability, my, opp)
+  apply_double_drain(
+    state, actor, mv, lost + absorbed, defender_of(state, target, my, opp).ability,
+    my, opp,
+  )
   if fully_absorbed {
     return next(state, dealt2, true)
   }
@@ -1259,6 +1277,10 @@ fn land_and_continue(
   if after <= 0 {
     return next(state, dealt2, true)
   }
+  if connected {
+    double_item_transfer_hit(state, live_slot(state, actor), target, mv, my, opp)
+  }
+  let def = defender_of(state, target, my, opp)
   if state.effect_live != 0 {
     return land_with_effects(
       cache, state, actors, actor_idx, pending, hit_idx, my, opp, finish,
@@ -1927,6 +1949,8 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     confusion: 0,
     attract: 0,
     used_item: 0,
+    item_live: roster_item_transfer_live(my, opp),
+    item_moved: Array::make(8, ""),
     board_live: roster_board_live(my, opp),
     weather: @model.Weather::None,
     weather_turns: 0,

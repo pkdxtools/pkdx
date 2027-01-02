@@ -100,7 +100,7 @@ fn dsub_blocks_status(
   mv : @model.Move,
 ) -> Bool {
   s.sub_live != 0 &&
-  substitute_blocks_status_hit(dsub_at(s, target), attacker_ability, mv)
+  substitute_blocks_status_move(dsub_at(s, target), attacker_ability, mv)
 }
 
 ///|

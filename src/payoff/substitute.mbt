@@ -119,6 +119,19 @@ fn substitute_blocks_status_hit(
 }
 
 ///|
+fn substitute_blocks_status_move(
+  holder_sub : Int,
+  attacker_ability : String,
+  mv : @model.Move,
+) -> Bool {
+  substitute_blocks_status_hit(holder_sub, attacker_ability, mv) ||
+  (
+    is_item_swap_move(mv.name) &&
+    substitute_blocks_hit(holder_sub, attacker_ability, mv)
+  )
+}
+
+///|
 fn substitute_blocks_status(
   state : SwitchingGameState,
   attacker_is_me : Bool,
@@ -126,11 +139,7 @@ fn substitute_blocks_status(
   mv : @model.Move,
 ) -> Bool {
   let holder_sub = if attacker_is_me { state.opp_sub } else { state.my_sub }
-  substitute_blocks_status_hit(holder_sub, attacker_ability, mv) ||
-  (
-    is_item_swap_move(mv.name) &&
-    substitute_blocks_hit(holder_sub, attacker_ability, mv)
-  )
+  substitute_blocks_status_move(holder_sub, attacker_ability, mv)
 }
 
 ///|

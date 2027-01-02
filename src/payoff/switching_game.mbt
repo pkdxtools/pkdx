@@ -213,7 +213,6 @@ pub(all) struct SwitchingGameState {
   // 交代した側は 0。詳細は perish.mbt。ダメージ計算には使わない。
   my_perish : Int
   opp_perish : Int
-  // みがわりの残 HP。0 は無し。交代で出ていく側は 0 (バトンタッチだけ残す)。詳細は substitute.mbt。
   my_sub : Int
   opp_sub : Int
   // ねこだまし (WAZAINFO_SYN_252) の「登場後の最初の技」ゲート。

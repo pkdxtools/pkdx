@@ -83,7 +83,10 @@ fn status_move_targets_foe(mv : @model.Move) -> Bool {
     is_substitute_move(mv.name) ||
     is_protect_move(mv.name) ||
     is_screen_move(mv.name) ||
-    is_hazard_setter(mv.name) {
+    is_hazard_setter(mv.name) ||
+    mv.name == "おかたづけ" ||
+    mv.name == "きりばらい" ||
+    mv.name == "コートチェンジ" {
     return false
   }
   let has_field = match mv.field_set {

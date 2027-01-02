@@ -273,3 +273,34 @@ test "みがわり: 費用・失敗条件・音技・対象判定の純関数" {
   assert_true(!status_move_targets_foe(sb_splash()))
   assert_true(!status_move_targets_foe(flch_tackle()))
 }
+
+///|
+test "みがわり: 身代わり越しのドラゴンテールは交代を起こさない (対照: 無ければ交代する)" {
+  let tail = flch_move("ドラゴンテール", "ドラゴン", @model.Physical, 60, 100, 0)
+  let my_team = [
+    flch_cmb(flch_pokemon("a", "ノーマル", 200, 120), [sb_splash()], ""),
+    flch_cmb(flch_pokemon("b", "ノーマル", 200, 120), [sb_splash()], ""),
+  ]
+  let opp_team = [
+    flch_cmb(flch_pokemon("o", "ノーマル", 200, 60), [tail], ""),
+    flch_cmb(flch_pokemon("p", "ノーマル", 200, 60), [sb_splash()], ""),
+  ]
+  let blocked = attempt_turn_with_cache(
+    { ..rg_state([200, 200], [200, 200]), my_sub: 50 },
+    UseMove(0),
+    UseMove(0),
+    my_team,
+    opp_team,
+    new_damage_cache(),
+  )
+  assert_true(sb_all(blocked, fn(s) { s.my_active == 0 }))
+  let open = attempt_turn_with_cache(
+    rg_state([200, 200], [200, 200]),
+    UseMove(0),
+    UseMove(0),
+    my_team,
+    opp_team,
+    new_damage_cache(),
+  )
+  assert_true(flch_mass(open, fn(s) { s.my_active == 1 }) > 0.0)
+}

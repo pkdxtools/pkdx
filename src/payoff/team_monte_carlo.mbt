@@ -2466,6 +2466,7 @@ fn mc_commit_self_switch(
   foe_megaed : Array[Bool],
   foe_traced : Array[String],
   baton? : Bool = false,
+  foe_sub? : Int = 0,
 ) -> McPivotCarry {
   let keep = McPivotCarry::{
     active, confusion, attract, bind, perish, foe_attract, foe_bind,
@@ -2522,6 +2523,7 @@ fn mc_commit_self_switch(
       ranks,
       target_type1=foe_team[foe_active].pokemon.type1,
       target_type2=foe_team[foe_active].pokemon.type2,
+      target_sub=foe_sub,
     )
     apply_trace_after_switch(
       base, bench, megaed, traced, ranks,
@@ -2708,6 +2710,7 @@ pub fn team_rollout(
         own_ranks,
         target_type1=opp[opp_active].pokemon.type1,
         target_type2=opp[opp_active].pokemon.type2,
+        target_sub=opp_sub_arr[0],
       )
       apply_intimidate_on_entry(
         opp[opp_active].ability,
@@ -2716,6 +2719,7 @@ pub fn team_rollout(
         opp_ranks,
         target_type1=own[own_active].pokemon.type1,
         target_type2=own[own_active].pokemon.type2,
+        target_sub=own_sub_arr[0],
       )
     }
     Some(snaps) => {
@@ -3322,6 +3326,7 @@ pub fn team_rollout(
                   own_ranks,
                   target_type1=opp[opp_active].pokemon.type1,
                   target_type2=opp[opp_active].pokemon.type2,
+                  target_sub=opp_sub_arr[0],
                 )
                 apply_intimidate_on_entry(
                   opp[opp_active].ability,
@@ -3330,6 +3335,7 @@ pub fn team_rollout(
                   opp_ranks,
                   target_type1=own[own_active].pokemon.type1,
                   target_type2=own[own_active].pokemon.type2,
+                  target_sub=own_sub_arr[0],
                 )
               }
               Some(snaps) => {
@@ -3350,6 +3356,7 @@ pub fn team_rollout(
                 own_ranks,
                 target_type1=opp[opp_active].pokemon.type1,
                 target_type2=opp[opp_active].pokemon.type2,
+                target_sub=opp_sub_arr[0],
               )
               apply_trace_after_switch(
                 own_base, own_active, own_megaed, own_traced, own_ranks,
@@ -3364,6 +3371,7 @@ pub fn team_rollout(
                 opp_ranks,
                 target_type1=own[own_active].pokemon.type1,
                 target_type2=own[own_active].pokemon.type2,
+                target_sub=own_sub_arr[0],
               )
               apply_trace_after_switch(
                 opp_base, opp_active, opp_megaed, opp_traced, opp_ranks,
@@ -3380,6 +3388,7 @@ pub fn team_rollout(
               own_ranks,
               target_type1=opp[opp_active].pokemon.type1,
               target_type2=opp[opp_active].pokemon.type2,
+              target_sub=opp_sub_arr[0],
             )
             apply_trace_after_switch(
               own_base, own_active, own_megaed, own_traced, own_ranks,
@@ -3394,6 +3403,7 @@ pub fn team_rollout(
               opp_ranks,
               target_type1=own[own_active].pokemon.type1,
               target_type2=own[own_active].pokemon.type2,
+              target_sub=own_sub_arr[0],
             )
             apply_trace_after_switch(
               opp_base, opp_active, opp_megaed, opp_traced, opp_ranks,
@@ -3765,6 +3775,7 @@ pub fn team_rollout(
               own_two_buf, opp_attract, opp_bind, hazard_buf, true, weather_state[0],
               opp, opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed, opp_traced,
               baton=tm_action_is_baton(ao, own, own_active),
+              foe_sub=opp_sub_arr[0],
             )
             if own_piv.active != own_active {
               own_sub_arr[0] = sub_after_pivot(own_sub_arr[0], tm_action_is_baton(ao, own, own_active))
@@ -4402,6 +4413,7 @@ pub fn team_rollout(
               opp_two_buf, own_attract, own_bind, hazard_buf, false, weather_state[0],
               own, own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed, own_traced,
               baton=tm_action_is_baton(ap, opp, opp_active),
+              foe_sub=own_sub_arr[0],
             )
             if opp_piv.active != opp_active {
               opp_sub_arr[0] = sub_after_pivot(opp_sub_arr[0], tm_action_is_baton(ap, opp, opp_active))
@@ -5324,6 +5336,7 @@ pub fn team_rollout(
           own_two_buf, opp_attract, opp_bind, hazard_buf, true, weather_state[0],
           opp, opp_active, opp_ranks, own_base, own_megaed, opp_base, opp_megaed, opp_traced,
           baton=tm_action_is_baton(ao, own, own_active),
+          foe_sub=opp_sub_arr[0],
         )
         own_active = own_eot.active
         own_confusion = own_eot.confusion
@@ -5339,6 +5352,7 @@ pub fn team_rollout(
           opp_two_buf, own_attract, own_bind, hazard_buf, false, weather_state[0],
           own, own_active, own_ranks, opp_base, opp_megaed, own_base, own_megaed, own_traced,
           baton=tm_action_is_baton(ap, opp, opp_active),
+          foe_sub=own_sub_arr[0],
         )
         opp_active = opp_eot.active
         opp_confusion = opp_eot.confusion

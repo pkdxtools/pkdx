@@ -1645,9 +1645,6 @@ fn apply_intimidate_entry(
   target_ranks : Array[Int],
   target_sub? : Int = 0,
 ) -> Unit {
-  if target_sub > 0 {
-    return
-  }
   let entrant_mega = entrant_slot < entrant_megaed.length() &&
     entrant_megaed[entrant_slot]
   let target_mega = target_slot < target_megaed.length() &&
@@ -1663,6 +1660,7 @@ fn apply_intimidate_entry(
     entrant_ranks,
     target_type1=target_eff.pokemon.type1,
     target_type2=target_eff.pokemon.type2,
+    target_sub=target_sub,
   )
 }
 

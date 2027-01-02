@@ -52,8 +52,9 @@ pub fn apply_intimidate_on_entry(
   entrant_ranks : Array[Int],
   target_type1? : String = "",
   target_type2? : String = "",
+  target_sub? : Int = 0,
 ) -> Unit {
-  if entrant_ability != "いかく" {
+  if entrant_ability != "いかく" || target_sub > 0 {
     return
   }
   match target_ability {

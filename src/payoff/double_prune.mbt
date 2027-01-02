@@ -226,6 +226,7 @@ fn status_move_acts(view : Combatant, mv : @model.Move) -> Bool {
   let (drain_n, _) = drain_parts(mv)
   keeps_zero_damage_move(mv.name) ||
   is_double_pivot_move(mv.name) ||
+  is_substitute_move(mv.name) ||
   is_focus_energy_move(mv.name) ||
   is_dragon_cheer_move(mv.name) ||
   mv.name == "テクスチャー" ||

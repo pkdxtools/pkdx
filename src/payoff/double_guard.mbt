@@ -180,6 +180,9 @@ fn set_slot_squad(
   clear_type_on_leave(s, idx)
   clear_recharge_on_leave(s, idx, s.pos[idx])
   reset_status_on_switch_out(s, idx, s.pos[idx])
+  if !baton {
+    dsub_clear_slot(s, idx)
+  }
   s.pos[idx] = squad
   if !baton {
     zero_slot_ranks(s, idx)

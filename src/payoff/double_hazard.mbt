@@ -24,7 +24,7 @@
 /// キラースピン `_866`（target 5、相手全員）は命中した対象ごとにどくを試し、
 /// 味方の場と自分のバインドは 1 回外す。きりばらい `_432`（target 0）は当たった側の 4 つ。
 /// まもるでは止まる。命中で相手の回避を 1 段階下げる。壁は当たった側を割る。フィールドは外さない。
-/// おかたづけ `_882`（target 7）は両側と攻撃・素早さ +1。ダブルの身代わりは未モデルなので外さない。
+/// おかたづけ `_882`（target 7）は両側と攻撃・素早さ +1。両側の身代わりも外す（`dsub_clear_all`）。
 /// コートチェンジ `_756`（target 10）は設置が 1 つでもあるとき 4 種を入れ替える。
 /// こうそくスピンとキラースピンは `bind_live != 0` のとき自分のバインドも外す。
 /// やどりぎのタネはダブルの状態に無い。
@@ -269,6 +269,7 @@ fn on_hazard_connect(
   if mv.name == "おかたづけ" {
     clear_hazard_side(state, true)
     clear_hazard_side(state, false)
+    dsub_clear_all(state)
     let slot = live_slot(state, actor)
     let before = rank_before(state, slot_index(slot))
     if !move_has_self_stat(mv, 0) {

@@ -111,6 +111,8 @@ priv struct DoubleDpKey {
   sc : Int
   // 反動待ちの squad bit (`recharge_key`)。反動待ちの有無で後続のできることが変わる。
   rc : Int
+  sbl : Int
+  sbh : Int
   turns : Int
 } derive(Eq, Hash)
 
@@ -197,6 +199,8 @@ fn dp_key_of(s : DoubleFieldHp, turns : Int) -> DoubleDpKey {
     cr: pack_crit_boosts(s),
     sc: pack_screens(s),
     rc: recharge_key(s),
+    sbl: dsub_pack_lo(s),
+    sbh: dsub_pack_hi(s),
     turns,
   }
 }
@@ -261,10 +265,13 @@ fn state_at(s : DoubleFieldHp, pos : Array[Int]) -> DoubleFieldHp {
     stat_live: s.stat_live,
     type_live: s.type_live,
     type_lock: s.type_lock,
+    sub: if s.sub_live == 0 { s.sub } else { copy_hp_row(s.sub) },
+    sub_live: s.sub_live,
   }
   let n = if pos.length() < 4 { pos.length() } else { 4 }
   for i in 0..<n {
     if at_or0(s.pos, i) != at_or0(pos, i) {
+      dsub_clear_slot(next, i)
       reset_status_on_switch_out(next, i, at_or0(s.pos, i))
       clear_flash_slot(next, i)
       clear_double_crit_slot(next, i)
@@ -1311,6 +1318,8 @@ fn double_dp_actions(
   config : NashSolverConfig,
 ) -> Double {
   let leaf = turns_left <= 1
+  // 身代わりが有る入力は刈り込みを切る。身代わりで相手 HP の減少が変わり、ダメージ平均の支配関係が成り立たないため。
+  let prune = search.prune && state.sub_live == 0
   let my_js = joints_for(
     cache,
     state,
@@ -1319,7 +1328,7 @@ fn double_dp_actions(
     my,
     opp,
     my_targets,
-    prune=search.prune,
+    prune=prune,
   )
   let opp_js = joints_for(
     cache,
@@ -1329,7 +1338,7 @@ fn double_dp_actions(
     my,
     opp,
     opp_targets,
-    prune=search.prune,
+    prune=prune,
   )
   if my_js.length() == 0 || opp_js.length() == 0 {
     return double_terminal(state, my, opp)

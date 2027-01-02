@@ -260,6 +260,9 @@ fn intimidate_onto(
   if hp_at(state, slot_of_index(target_idx)) <= 0 {
     return
   }
+  if dsub_at(state, slot_of_index(target_idx)) > 0 {
+    return
+  }
   let entrant = mon_at(state, entrant_idx, my, opp)
   if entrant.ability != "いかく" {
     return

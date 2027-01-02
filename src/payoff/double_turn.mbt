@@ -152,6 +152,10 @@ priv struct DoubleFieldHp {
   mut recharge_hit : Int
   // 今の行動で、自己交代技が無効でなく守られずに命中したか。
   mut pivot_hit : Int
+  // みがわりの残り HP（場のスロット 0..3、`slot_index`）。使用・吸収・交代で変わる。
+  // `sub_live = 0` の入力は書かない（コピーも共有する）。
+  sub : Array[Int]
+  sub_live : Int
 }
 
 ///|
@@ -227,6 +231,8 @@ priv struct DoubleCachedHit {
   confusion_p : Double
   // タイプ・特性で無効（`calc_damage` の `is_immune`）。反動待ちは無効な命中で付かない。
   immune : Bool
+  // 命中数の期待値（四捨五入・1 以上）。みがわりが総量を段へ割る数。
+  hits : Int
 }
 
 ///|
@@ -321,6 +327,8 @@ fn copy_field(s : DoubleFieldHp) -> DoubleFieldHp {
     stat_live: s.stat_live,
     type_live: s.type_live,
     type_lock: s.type_lock,
+    sub: if s.sub_live == 0 { s.sub } else { copy_hp_row(s.sub) },
+    sub_live: s.sub_live,
   }
 }
 
@@ -400,6 +408,7 @@ fn set_hp(s : DoubleFieldHp, slot : @doubles.DoubleSlot, hp : Int) -> Unit {
   if next <= 0 {
     clear_draw_slot(s, slot)
     recharge_clear_squad(s, slot_is_mine(slot), squad)
+    dsub_clear_slot(s, slot_index(slot))
   }
 }
 
@@ -705,7 +714,14 @@ fn double_hit_parts(
   wall? : @model.Wall = @model.Wall::NoWall,
 ) -> DoubleCachedHit {
   if mv.category == @model.Status || mv.power <= 0 {
-    return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0, immune: false }
+    return {
+      dmg: 0,
+      status_p: 0.0,
+      flinch_p: 0.0,
+      confusion_p: 0.0,
+      immune: false,
+      hits: 1,
+    }
   }
   let input = {
     ..build_input_with_ranks(atk, def, mv, stage, def_stage, weather~, field~, wall~),
@@ -713,7 +729,14 @@ fn double_hit_parts(
   }
   let r = @damage.calc_damage(input)
   if r.is_immune {
-    return { dmg: 0, status_p: 0.0, flinch_p: 0.0, confusion_p: 0.0, immune: true }
+    return {
+      dmg: 0,
+      status_p: 0.0,
+      flinch_p: 0.0,
+      confusion_p: 0.0,
+      immune: true,
+      hits: 1,
+    }
   }
   // 急所: シングルの `compute_damage_variants` と同じ混合 (ヒットごと・variant ごと)。
   // 急所なし (`crit = -1`、`PKDX_NO_CRIT=1`) は従来の式のまま。確率は急所に
@@ -746,6 +769,21 @@ fn double_hit_parts(
     flinch_p,
     confusion_p,
     immune: false,
+    hits: expected_hits(outcomes),
+  }
+}
+
+///|
+fn expected_hits(outcomes : Array[@model.DamageOutcome]) -> Int {
+  let mut e = 0.0
+  for o in outcomes {
+    e = e + o.probability * o.hits_count.to_double()
+  }
+  let n = (e + 0.5).to_int()
+  if n < 1 {
+    1
+  } else {
+    n
   }
 }
 
@@ -1014,14 +1052,16 @@ fn apply_hit(
       let hit = parts_for(
         cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~, wall~,
       )
-      inflict(s, target, hit.dmg)
+      dsub_or_inflict(s, target, hit.dmg, hit.hits, atk.ability, mv)
       !hit.immune
     }
     GuardQuarter => {
       let hit = parts_for(
         cache, s, atk, def, boosted, stage, def_stage, burned, atk_slot~, crit~, wall~,
       )
-      inflict(s, target, @damage.round5(hit.dmg, 1024))
+      dsub_or_inflict(
+        s, target, @damage.round5(hit.dmg, 1024), hit.hits, atk.ability, mv,
+      )
       !hit.immune
     }
     GuardBlock(kind) => {
@@ -1154,10 +1194,17 @@ fn land_and_continue(
     return next(state, dealt, landed)
   }
   let before = hp_at(state, target)
+  let sub_before = dsub_at(state, target)
   let connected = apply_hit(cache, state, actor, target, my, opp)
   match double_guard_hit(state, actor, target, mv, atk.ability) {
     GuardBlock(_) => return next(state, dealt, landed)
     _ => ()
+  }
+  if dsub_blocks_status(state, target, atk.ability, mv) {
+    if is_parting_shot(mv.name) {
+      state.pivot_hit = 1
+    }
+    return next(state, dealt, landed)
   }
   shatter_double_screens(state, live_slot(state, actor), target, mv)
   if rod_nullifies(state, actor, target, my, opp) {
@@ -1187,9 +1234,14 @@ fn land_and_continue(
   on_hazard_connect(state, actor, target, mv, my, opp)
   let after = hp_at(state, target)
   let lost = if before > after { before - after } else { 0 }
-  let dealt2 = dealt + lost
+  let absorbed = sub_before - dsub_at(state, target)
+  let fully_absorbed = absorbed > 0 && lost == 0
+  let dealt2 = dealt + lost + absorbed
   let def = defender_of(state, target, my, opp)
-  apply_double_drain(state, actor, mv, lost, def.ability, my, opp)
+  apply_double_drain(state, actor, mv, lost + absorbed, def.ability, my, opp)
+  if fully_absorbed {
+    return next(state, dealt2, true)
+  }
   if after > 0 {
     thaw_hit_target(state, target, mv)
   }
@@ -1451,6 +1503,12 @@ fn eval_actor_move(
         )
       } else if is_baton_pass(mv.name) {
         maybe_double_baton_pass(state, actor, my, opp)
+        return turn_after(
+          cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
+        )
+      } else if state.sub_live != 0 && is_substitute_move(mv.name) {
+        let max_hp = combatant_max_hp(battle_mon(state, actor.is_me, actor.squad, my, opp))
+        dsub_use(state, origin, max_hp)
         return turn_after(
           cache, state, actors, actor_idx + 1, my, opp, finish, branch_secondary,
         )
@@ -1871,6 +1929,8 @@ fn fresh_field(my : Array[Combatant], opp : Array[Combatant]) -> DoubleFieldHp {
     stat_live: v130.stat,
     type_live: v130.ty,
     type_lock: 0,
+    sub: guard_zeros(4),
+    sub_live: dsub_roster_live(my, opp),
   }
   for i in 0..<4 {
     s.entered[i] = 1

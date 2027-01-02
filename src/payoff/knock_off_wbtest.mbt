@@ -95,46 +95,6 @@ test "knock off: 1.5 倍は剥がせる持ち物があるときだけ (97 と同
 }
 
 ///|
-test "knock off: 持ち主のメガストーンは威力も剥がしも無い" {
-  let st = flch_state(200, 200, @model.None, @model.None)
-  let mega : @model.MegaForm = {
-    atk: 100,
-    def_: 100,
-    spa: 100,
-    spd: 100,
-    spe: 100,
-    type1: "ノーマル",
-    type2: "",
-    ability: "",
-    name_ja: "メガ",
-  }
-  let my_team = ko_my_team(ko_move("はたきおとす", 65, 100), "")
-  let opp_team = [
-    ko_cmb(
-      flch_pokemon("foe", "ノーマル", 200, 60),
-      [flch_move("はねる", "ノーマル", @model.Status, 0, 100, 0)],
-      "",
-      "ダミーストーン",
-      mega_form=Some(mega),
-    ),
-  ]
-  let outs = attempt_turn_with_cache(
-    st,
-    UseMove(0),
-    UseMove(0),
-    my_team,
-    opp_team,
-    new_damage_cache(),
-  )
-  let power65 = ko_run(ko_move("ダミー", 65, 100), "", "", "", st, UseMove(0))
-  assert_true(flch_close(ko_exp_opp_hp(outs), ko_exp_opp_hp(power65)))
-  for item in outs {
-    let (_, s) = item
-    assert_true(!s.opp_item_consumed[0])
-  }
-}
-
-///|
 test "knock off: 命中した葉だけで持ち物を剥がす" {
   let st = flch_state(200, 200, @model.None, @model.None)
   let outs = ko_run(

@@ -125,6 +125,8 @@ pub fn apply_choice_locks(
   my_started_recharge : Bool,
   opp_started_recharge : Bool,
 ) -> SwitchingGameState {
+  let my_team = live_roster(my_team, state.my_item_consumed)
+  let opp_team = live_roster(opp_team, state.opp_item_consumed)
   let my_item = if state.my_active >= 0 && state.my_active < my_team.length() {
     my_team[state.my_active].item
   } else {

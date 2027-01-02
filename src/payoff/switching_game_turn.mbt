@@ -1257,17 +1257,9 @@ fn resolve_attacker_leg(
     defender_team_eff[defender_active],
     def_is_mega,
   )
-  let after_knock = knock_off_after_hit_leaves(
+  let after_items = item_hit_leaves(
     after_protect,
-    attacker_is_me,
-    attacker_active,
-    defender_active,
-    def_eff_for_knock,
-    effective_combatant(atk_c, atk_is_mega).ability,
-    attacker_move,
-  )
-  let after_transfer = item_transfer_after_hit_leaves(
-    after_knock,
+    outcomes,
     attacker_is_me,
     attacker_active,
     defender_active,
@@ -1278,7 +1270,7 @@ fn resolve_attacker_leg(
   )
   // 設置でも除去でもない技は同じ配列を返す。
   hazard_after_hit_leaves(
-    after_transfer,
+    after_items,
     attacker_is_me,
     attacker_active,
     defender_active,
@@ -2624,14 +2616,15 @@ pub fn transition_with_cache(
         },
         def_hp=pre_dmg_defender_hp,
       )
-      apply_damage_variants_fanout(
+      let hit_outcomes = scale_two_turn_outcomes(
+        outcomes,
+        used_move.name,
+        base_state.weather,
+        charged_vanish_name(def_team_tt, target_slot, def_lock_tt),
+      )
+      let hit_leaves = apply_damage_variants_fanout(
         base_state,
-        scale_two_turn_outcomes(
-          outcomes,
-          used_move.name,
-          base_state.weather,
-          charged_vanish_name(def_team_tt, target_slot, def_lock_tt),
-        ),
+        hit_outcomes,
         attacker_is_me~,
         attacker_active=attacker_slot,
         defender_active=target_slot,
@@ -2643,6 +2636,17 @@ pub fn transition_with_cache(
         pivot_bench=if attacker_is_me { my_pivot } else { opp_pivot },
         my_team_base~,
         opp_team_base~,
+      )
+      item_hit_leaves(
+        hit_leaves,
+        hit_outcomes,
+        attacker_is_me,
+        attacker_slot,
+        target_slot,
+        effective_combatant(attacker_team[attacker_slot], attacker_mega),
+        effective_combatant(defender_team_eff[target_slot], defender_mega),
+        used_move,
+        false,
       )
     }
   },
@@ -4033,14 +4037,40 @@ fn partial_act_outcomes(
         },
         def_hp=pre_dmg_defender_hp,
       )
-      apply_damage_variants_fanout(
+      let hit_outcomes = scale_two_turn_outcomes(
+        outcomes,
+        used_move.name,
+        base_state.weather,
+        charged_vanish_name(def_team_tt, target_slot, def_lock_tt),
+      )
+      let holder_sub = if attacker_is_me {
+        base_state.opp_sub
+      } else {
+        base_state.my_sub
+      }
+      let atk_effective = effective_combatant(attacker_team[attacker_slot], attacker_mega)
+      let def_effective = effective_combatant(defender_team_eff[target_slot], defender_mega)
+      if used_move.category != @model.Status &&
+        substitute_blocks_hit(holder_sub, atk_effective.ability, used_move) {
+        return substitute_hit_leaves(
+          base_state,
+          hit_outcomes,
+          attacker_is_me,
+          attacker_slot,
+          target_slot,
+          used_move,
+          attacker_team,
+          defender_team_eff,
+          pre_dmg_defender_hp,
+          dmg_cache.extra_live,
+          pivot_bench,
+          [],
+          [],
+        )
+      }
+      let hit_leaves = apply_damage_variants_fanout(
         base_state,
-        scale_two_turn_outcomes(
-          outcomes,
-          used_move.name,
-          base_state.weather,
-          charged_vanish_name(def_team_tt, target_slot, def_lock_tt),
-        ),
+        hit_outcomes,
         attacker_is_me~,
         attacker_active=attacker_slot,
         defender_active=target_slot,
@@ -4050,6 +4080,17 @@ fn partial_act_outcomes(
         pre_dmg_defender_hp~,
         extra_live=dmg_cache.extra_live,
         pivot_bench~,
+      )
+      item_hit_leaves(
+        hit_leaves,
+        hit_outcomes,
+        attacker_is_me,
+        attacker_slot,
+        target_slot,
+        atk_effective,
+        def_effective,
+        used_move,
+        false,
       )
     }
   }

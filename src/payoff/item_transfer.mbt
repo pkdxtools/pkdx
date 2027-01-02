@@ -187,6 +187,52 @@ pub fn item_transfer_after_hit_leaves(
 }
 
 ///|
+fn outcomes_hit(outcomes : Array[@model.DamageOutcome]) -> Bool {
+  for outcome in outcomes {
+    if outcome.hits_count > 0 {
+      return true
+    }
+  }
+  false
+}
+
+///|
+pub fn item_hit_leaves(
+  leaves : Array[(Double, SwitchingGameState)],
+  outcomes : Array[@model.DamageOutcome],
+  attacker_is_me : Bool,
+  attacker_slot : Int,
+  defender_slot : Int,
+  attacker : Combatant,
+  defender : Combatant,
+  mv : @model.Move,
+  defender_acted : Bool,
+) -> Array[(Double, SwitchingGameState)] {
+  if !outcomes_hit(outcomes) {
+    return leaves
+  }
+  let after_knock = knock_off_after_hit_leaves(
+    leaves,
+    attacker_is_me,
+    attacker_slot,
+    defender_slot,
+    defender,
+    attacker.ability,
+    mv,
+  )
+  item_transfer_after_hit_leaves(
+    after_knock,
+    attacker_is_me,
+    attacker_slot,
+    defender_slot,
+    attacker,
+    defender,
+    mv,
+    defender_acted,
+  )
+}
+
+///|
 pub fn item_transfer_mc_landed(
   mv : @model.Move,
   hp_before : Int,

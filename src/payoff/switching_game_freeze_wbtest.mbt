@@ -118,6 +118,8 @@ fn frz_state(
     opp_crit_boost: [0],
     my_item_consumed: [false],
     opp_item_consumed: [false],
+    my_item_override: [],
+    opp_item_override: [],
     my_disguise_busted: [false],
     opp_disguise_busted: [false],
     my_flinched: false,

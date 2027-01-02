@@ -71,6 +71,9 @@ pub(all) struct SwitchingGameState {
   // size; aligns with my_megaed / my_status indexing.
   my_item_consumed : Array[Bool]
   opp_item_consumed : Array[Bool]
+  // 移された持ち物は消費フラグと組で今の持ち物を決める。名簿を書き換えないので DP の鍵に含める。
+  my_item_override : Array[String?]
+  opp_item_override : Array[String?]
   // ばけのかわ (Disguise, ミミッキュ専用) の per-slot 消費フラグ。false =
   // 未消費 (intact)、true = 剥がれ済み (busted)。最初のダメージ技被弾で
   // `apply_damage_variants_fanout` が true を立てる。**1 戦闘 1 回のみ — Switch

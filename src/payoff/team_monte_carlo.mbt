@@ -1473,7 +1473,13 @@ fn team_perform_attack(
     return (defender_hp, 0, false, false)
   }
   if def_sub_io.length() == 1 &&
-    substitute_blocks_status_hit(def_sub_io[0], attacker.ability, mv) {
+    (
+      substitute_blocks_status_hit(def_sub_io[0], attacker.ability, mv) ||
+      (
+        is_item_swap_move(mv.name) &&
+        substitute_blocks_hit(def_sub_io[0], attacker.ability, mv)
+      )
+    ) {
     return (defender_hp, 0, false, true)
   }
   // 壁を張る技。長さ 6 のバッファを渡したときだけ。まもるで防がれたときは張らない。
@@ -2570,10 +2576,10 @@ pub fn team_rollout(
   my_fresh? : Bool? = None,
   opp_fresh? : Bool? = None,
 ) -> Double {
-  let mut own_base = own_in
-  let mut opp_base = opp_in
-  let mut own = own_in
-  let mut opp = opp_in
+  let mut own_base = own_in.copy()
+  let mut opp_base = opp_in.copy()
+  let mut own = own_base
+  let mut opp = opp_base
   let own_traced : Array[String] = Array::make(own.length(), "")
   let opp_traced : Array[String] = Array::make(opp.length(), "")
   let own_hps = Array::make(own.length(), 0)
@@ -2666,6 +2672,7 @@ pub fn team_rollout(
   // 同じ slot-bound・戦闘持続 semantics (交代で回復しない)。Switch arm ではリセットしない。
   let own_item_consumed : Array[Bool] = Array::make(own.length(), false)
   let opp_item_consumed : Array[Bool] = Array::make(opp.length(), false)
+  let turn_void : Array[Bool] = [false, false]
   // 壁。0..2 が自分、3..5 が相手。交代では消さない。
   let screen_buf : Array[Int] = [0, 0, 0, 0, 0, 0]
   // 設置。0..3 が自分、4..7 が相手 (ステルスロック, まきびし, どくびし, ねばねばネット)。
@@ -3431,6 +3438,8 @@ pub fn team_rollout(
           opp, opp_active, opp_hps, opp_ranks, opp_item_consumed,
         )
         // Step 3: resolve moves honouring paralysis speed halving and skips.
+        turn_void[0] = false
+        turn_void[1] = false
         if !own_switches && !opp_switches {
           let mi_own = match ao {
             TmUseMove(i) | TmSelfSwitch(i, _) => i
@@ -3632,6 +3641,12 @@ pub fn team_rollout(
               )
               opp_hps[opp_active] = res_hp
               knock_off_mc_after_hit(mv_own, before, res_hp, own_hps[own_active], own[own_active].ability, consumed_item_view(opp, opp_active, opp_item_consumed), opp_item_consumed, opp_active)
+              item_transfer_mc_after_hit(
+                mv_own, item_transfer_mc_landed(mv_own, before, res_hp, res_immune), true,
+                own_base, own, own_item_consumed, own_active, own_hps[own_active],
+                own[own_active].ability, opp_base, opp, opp_item_consumed, opp_active,
+                res_hp, false, turn_void,
+              )
               own_sub_hit = res_sub_blocks
               own_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -3988,6 +4003,12 @@ pub fn team_rollout(
               )
               own_hps[own_active] = res_hp
               knock_off_mc_after_hit(mv_opp, before, res_hp, opp_hps[opp_active], opp[opp_active].ability, consumed_item_view(own, own_active, own_item_consumed), own_item_consumed, own_active)
+              item_transfer_mc_after_hit(
+                mv_opp, item_transfer_mc_landed(mv_opp, before, res_hp, res_immune), false,
+                opp_base, opp, opp_item_consumed, opp_active, opp_hps[opp_active],
+                opp[opp_active].ability, own_base, own, own_item_consumed, own_active,
+                res_hp, true, turn_void,
+              )
               opp_sub_hit = res_sub_blocks
               opp_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -4276,6 +4297,12 @@ pub fn team_rollout(
               )
               own_hps[own_active] = res_hp
               knock_off_mc_after_hit(mv_opp, before, res_hp, opp_hps[opp_active], opp[opp_active].ability, consumed_item_view(own, own_active, own_item_consumed), own_item_consumed, own_active)
+              item_transfer_mc_after_hit(
+                mv_opp, item_transfer_mc_landed(mv_opp, before, res_hp, res_immune), false,
+                opp_base, opp, opp_item_consumed, opp_active, opp_hps[opp_active],
+                opp[opp_active].ability, own_base, own, own_item_consumed, own_active,
+                res_hp, false, turn_void,
+              )
               opp_sub_hit = res_sub_blocks
               opp_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -4630,6 +4657,12 @@ pub fn team_rollout(
               )
               opp_hps[opp_active] = res_hp
               knock_off_mc_after_hit(mv_own, before, res_hp, own_hps[own_active], own[own_active].ability, consumed_item_view(opp, opp_active, opp_item_consumed), opp_item_consumed, opp_active)
+              item_transfer_mc_after_hit(
+                mv_own, item_transfer_mc_landed(mv_own, before, res_hp, res_immune), true,
+                own_base, own, own_item_consumed, own_active, own_hps[own_active],
+                own[own_active].ability, opp_base, opp, opp_item_consumed, opp_active,
+                res_hp, true, turn_void,
+              )
               own_sub_hit = res_sub_blocks
               own_connected = !res_immune &&
                 mc_parting_shot_keeps_switch(
@@ -4880,6 +4913,12 @@ pub fn team_rollout(
             )
             opp_hps[opp_active] = res_hp
             knock_off_mc_after_hit(mv_own, before, res_hp, own_hps[own_active], own[own_active].ability, consumed_item_view(opp, opp_active, opp_item_consumed), opp_item_consumed, opp_active)
+            item_transfer_mc_after_hit(
+              mv_own, item_transfer_mc_landed(mv_own, before, res_hp, res_immune), true,
+              own_base, own, own_item_consumed, own_active, own_hps[own_active],
+              own[own_active].ability, opp_base, opp, opp_item_consumed, opp_active,
+              res_hp, false, turn_void,
+            )
             own_sub_hit = res_sub_blocks
             own_connected = !res_immune &&
               mc_parting_shot_keeps_switch(
@@ -5129,6 +5168,12 @@ pub fn team_rollout(
             )
             own_hps[own_active] = res_hp
             knock_off_mc_after_hit(mv_opp, before, res_hp, opp_hps[opp_active], opp[opp_active].ability, consumed_item_view(own, own_active, own_item_consumed), own_item_consumed, own_active)
+            item_transfer_mc_after_hit(
+              mv_opp, item_transfer_mc_landed(mv_opp, before, res_hp, res_immune), false,
+              opp_base, opp, opp_item_consumed, opp_active, opp_hps[opp_active],
+              opp[opp_active].ability, own_base, own, own_item_consumed, own_active,
+              res_hp, false, turn_void,
+            )
             opp_sub_hit = res_sub_blocks
             opp_connected = !res_immune &&
               mc_parting_shot_keeps_switch(
@@ -5312,20 +5357,28 @@ pub fn team_rollout(
         )
         // スカーフの固定。交代後の active を渡しても Switch は -1。技のときは
         // active は変わっていない。リチャージ開始ターンは前の固定を残す。
-        own_choice = choice_lock_after_action(
-          own_choice,
-          team_action_kind(ao),
-          own[own_active].item,
-          slot_flag(own_item_consumed, own_active),
-          own_start_recharging,
-        )
-        opp_choice = choice_lock_after_action(
-          opp_choice,
-          team_action_kind(ap),
-          opp[opp_active].item,
-          slot_flag(opp_item_consumed, opp_active),
-          opp_start_recharging,
-        )
+        own_choice = if turn_void[0] {
+          CHOICE_UNLOCKED
+        } else {
+          choice_lock_after_action(
+            own_choice,
+            team_action_kind(ao),
+            own[own_active].item,
+            slot_flag(own_item_consumed, own_active),
+            own_start_recharging,
+          )
+        }
+        opp_choice = if turn_void[1] {
+          CHOICE_UNLOCKED
+        } else {
+          choice_lock_after_action(
+            opp_choice,
+            team_action_kind(ap),
+            opp[opp_active].item,
+            slot_flag(opp_item_consumed, opp_active),
+            opp_start_recharging,
+          )
+        }
         // ターン開始時に溜めていて、解放も交代もしていないなら外す。
         // 開始が -1 の新規の溜めは buf に残っているので触らない。
         if own_two_start >= 0 && own_two_buf[0] == own_two_start {

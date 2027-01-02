@@ -361,6 +361,7 @@ fn resolve_while_confused(
   pivot_bench? : Int = -1,
   my_team_base? : Array[Combatant] = [],
   opp_team_base? : Array[Combatant] = [],
+  defender_acted? : Bool = false,
 ) -> Array[(Double, SwitchingGameState)] {
   let slot = if is_me { ws.my_active } else { ws.opp_active }
   let user_team = if is_me { my_team } else { opp_team }
@@ -414,7 +415,7 @@ fn resolve_while_confused(
       push_confused_move(
         result, p_awake, ws_set_confusion(ws, is_me, 0), is_me, slot, roll_status, st,
         mv, mv_idx, mega_now, def_mega_now, my_team, opp_team, dmg_cache, foe_move,
-        action, acc, user_team, pivot_bench~, my_team_base~, opp_team_base~,
+        action, acc, user_team, pivot_bench~, my_team_base~, opp_team_base~, defender_acted~,
       )
     } else {
       push_confused_self_or_move(
@@ -424,7 +425,7 @@ fn resolve_while_confused(
         result, p_awake * (1.0 - CONFUSION_SELF_HIT_RATE),
         ws_set_confusion(ws, is_me, left), is_me, slot, roll_status, st, mv, mv_idx,
         mega_now, def_mega_now, my_team, opp_team, dmg_cache, foe_move, action, acc,
-        user_team, pivot_bench~, my_team_base~, opp_team_base~,
+        user_team, pivot_bench~, my_team_base~, opp_team_base~, defender_acted~,
       )
     }
   }
@@ -477,6 +478,7 @@ fn push_confused_move(
   pivot_bench? : Int = -1,
   my_team_base? : Array[Combatant] = [],
   opp_team_base? : Array[Combatant] = [],
+  defender_acted? : Bool = false,
 ) -> Unit {
   if prob <= 0.0 {
     return
@@ -496,6 +498,7 @@ fn push_confused_move(
         ws_from_state(s_o), is_me, mv, mv_idx, mega_now, def_mega_now, false,
         my_team, opp_team, dmg_cache, foe_move, pivot_bench~, my_team_base~,
         opp_team_base~,
+        defender_acted~,
       ) {
         let (p, s) = leg
         result.push((prob * o.prob * p, s))

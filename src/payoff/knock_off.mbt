@@ -165,28 +165,48 @@ pub fn knock_off_removes(def : Combatant, atk_ability : String) -> Bool {
 }
 
 ///|
-/// 消費済みの持ち物を空にした名簿。消費済みの持ち物が無ければ同じ配列を返す。
+pub fn slot_item_now(
+  base_item : String,
+  consumed : Array[Bool],
+  item_override : Array[String?],
+  slot : Int,
+) -> String {
+  if slot < consumed.length() && consumed[slot] {
+    return ""
+  }
+  if slot < item_override.length() {
+    match item_override[slot] {
+      Some(x) => return x
+      None => ()
+    }
+  }
+  base_item
+}
+
+///|
+/// 消費済みの持ち物を空に、移された持ち物を差し替えた名簿。どれも無ければ同じ配列を返す。
 /// 剥がし・木の実などで消費したスロットの持ち物は、以後どの読み手にも無いものとして見える。
 pub fn live_roster(
   team : Array[Combatant],
   consumed : Array[Bool],
+  item_override? : Array[String?] = [],
 ) -> Array[Combatant] {
-  let mut any = false
+  let mut changed = false
   for i in 0..<team.length() {
-    if i < consumed.length() && consumed[i] && team[i].item != "" {
-      any = true
+    if slot_item_now(team[i].item, consumed, item_override, i) != team[i].item {
+      changed = true
     }
   }
-  if !any {
+  if !changed {
     return team
   }
   let out : Array[Combatant] = []
   for i in 0..<team.length() {
-    let c = team[i]
-    if i < consumed.length() && consumed[i] && c.item != "" {
-      out.push({ ..c, item: "" })
+    let item = slot_item_now(team[i].item, consumed, item_override, i)
+    if item == team[i].item {
+      out.push(team[i])
     } else {
-      out.push(c)
+      out.push({ ..team[i], item })
     }
   }
   out

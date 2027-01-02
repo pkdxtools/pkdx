@@ -112,6 +112,8 @@ fn slp_same_turn_state(
     my_item_consumed: [false],
     my_disguise_busted: [false],
     opp_item_consumed: [false],
+    my_item_override: [],
+    opp_item_override: [],
     opp_disguise_busted: [false],
     my_flinched: false,
     opp_flinched: false,

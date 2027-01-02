@@ -33,12 +33,15 @@
 /// 解除は交代（本文 "until it switches out"）。道具を失ったときも解除する。
 /// 本文は書いていない。Showdown は道具の `onEnd` で `choicelock` を消す。
 /// ここでの「失った」は既存の `item_consumed`、または持ち物がスカーフで
-/// なくなったとき。はたきおとすは威力だけ上げて持ち物は残す。トリック等は
-/// 未モデル。
+/// なくなったとき。はたきおとすは威力だけ上げて持ち物は残す。移しは item_transfer.mbt で扱う。
 
 ///|
 /// 未固定。
 const CHOICE_UNLOCKED : Int = -1
+
+///|
+/// 移しで得た scarf が技の後のものだと示す印。ターン末に未固定へ戻す。
+const CHOICE_VOID : Int = -2
 
 ///|
 const CHOICE_SCARF : String = "こだわりスカーフ"
@@ -125,8 +128,16 @@ pub fn apply_choice_locks(
   my_started_recharge : Bool,
   opp_started_recharge : Bool,
 ) -> SwitchingGameState {
-  let my_team = live_roster(my_team, state.my_item_consumed)
-  let opp_team = live_roster(opp_team, state.opp_item_consumed)
+  let my_team = live_roster(
+    my_team,
+    state.my_item_consumed,
+    item_override=state.my_item_override,
+  )
+  let opp_team = live_roster(
+    opp_team,
+    state.opp_item_consumed,
+    item_override=state.opp_item_override,
+  )
   let my_item = if state.my_active >= 0 && state.my_active < my_team.length() {
     my_team[state.my_active].item
   } else {
@@ -137,20 +148,28 @@ pub fn apply_choice_locks(
   } else {
     ""
   }
-  let my_next = choice_lock_after_action(
-    prev_my,
-    my_action,
-    my_item,
-    slot_flag(state.my_item_consumed, state.my_active),
-    my_started_recharge,
-  )
-  let opp_next = choice_lock_after_action(
-    prev_opp,
-    opp_action,
-    opp_item,
-    slot_flag(state.opp_item_consumed, state.opp_active),
-    opp_started_recharge,
-  )
+  let my_next = if state.my_choice == CHOICE_VOID {
+    CHOICE_UNLOCKED
+  } else {
+    choice_lock_after_action(
+      prev_my,
+      my_action,
+      my_item,
+      slot_flag(state.my_item_consumed, state.my_active),
+      my_started_recharge,
+    )
+  }
+  let opp_next = if state.opp_choice == CHOICE_VOID {
+    CHOICE_UNLOCKED
+  } else {
+    choice_lock_after_action(
+      prev_opp,
+      opp_action,
+      opp_item,
+      slot_flag(state.opp_item_consumed, state.opp_active),
+      opp_started_recharge,
+    )
+  }
   if my_next == state.my_choice && opp_next == state.opp_choice {
     state
   } else {
